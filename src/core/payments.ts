@@ -81,7 +81,8 @@ export function buildSplit(utxos: Utxo[], amount: bigint, address: string, rules
  */
 export function buildSend(utxos: Utxo[], payment: Payment, address: string, rules: Rules): { split: UnsignedTx | null; output: Utxo } {
   if (payment.amount <= 0n) throw new Error('Enter an amount above zero')
-  const { value } = tokenOutput(payment.address, payment.amount, rules)
+  // It rests at the sender's own address for a moment, which can need more ada than the other one.
+  const { value } = [address, payment.address].map((a) => tokenOutput(a, payment.amount, rules)).reduce((a, b) => (amountOf(b.value, 'lovelace') > amountOf(a.value, 'lovelace') ? b : a))
   const exact = spendable(utxos).find((u) => isZero(subtract(u.value, value)))
   if (exact) return { split: null, output: exact }
   const { inputs, outputs } = select(utxos, [{ address, value }], address, rules)

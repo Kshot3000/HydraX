@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
 import { newRequest, shareOf, paymentNote, readRequest, readTill, requestLink, showNote, tillLink } from '../src/app/paymentLink'
+import { concat } from '../src/core/bytes'
+import { addressFromBytes, parseAddress } from '../src/core/network'
 import { balance, buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
 import { PracticeHead } from '../src/core/practiceHead'
-import { buildTx } from '../src/core/tx'
+import { buildTx, minLovelace } from '../src/core/tx'
 import { type TxOut, addValues, isZero, subtract } from '../src/core/value'
 import { person, rules, token, utxo } from './helpers'
 
@@ -83,6 +85,15 @@ test('sends to someone who only has a Cardano wallet, without giving away spare 
   expect(balance(got, 'lovelace')).toBeLessThan(1_300_000n)
   expect(await head.utxos([carol.address])).toEqual([])
   expect((await head.activity([alice.address]))[0]!.pending).toBeUndefined()
+})
+
+test('money sent to Cardano carries enough ada at both addresses', () => {
+  // The address of a phone wallet has two parts, so it is longer and needs more ada.
+  const long = addressFromBytes(concat(Uint8Array.of(0), parseAddress(alice.address).bytes.slice(1), new Uint8Array(28)))
+  for (const [from, to] of [[long, carol.address], [alice.address, long]] as const) {
+    const { split, output } = buildSend([utxo(from, { lovelace: 10_000_000n, [token]: 40_000_000n })], { address: to, amount: 15_000_000n }, from, rules)
+    for (const o of [...split!.outputs, ...buildWithdrawal(output, to).outputs]) expect(o.value.lovelace).toBeGreaterThanOrEqual(minLovelace(o, rules.coinsPerByte))
+  }
 })
 
 test('shares of a split bill always cover it', () => {

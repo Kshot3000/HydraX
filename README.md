@@ -27,6 +27,19 @@ npm start          # http://127.0.0.1:8787
 
 The website is at `/` and the app at `/app.html`. Without a Hydra node you can still choose “Try it with play money first”. `npm run build:practice` makes a single page of just that, in `dist-practice/`, and `npm run build:site` does the same for the website, in `dist-site/`. Set `VITE_APP_URL` and `VITE_PRACTICE_URL` to say where its buttons lead.
 
+### On a real Hydra head
+
+With Docker and git, this starts a private Cardano network and a real Hydra node on your computer, opens a head and runs the whole app on it:
+
+```shell
+npm install
+npm run demo       # then open http://localhost:8787/app.html
+```
+
+Each wallet you create gets 100 test tokens on Cardano that stand in for USDCx, ready to add to the head. The first start downloads the Cardano and Hydra images. Deposits take seconds here because the network uses short waiting times.
+
+`npm run demo:film` runs two phones through it by itself, checks the balances with the Cardano node and saves a video. It also needs Chrome and ffmpeg.
+
 ## Run your own server
 
 This sets up everything on Cardano's preprod test network: a Hydra node, HydraX and HTTPS. You need:
@@ -83,6 +96,7 @@ npm run dev:server   # the server, restarting on changes
 npm run dev          # the website and app, at http://localhost:5173
 npm test
 npm run typecheck
+npm run demo         # the app on a real Hydra head, with test money, needs Docker
 npm run test:node    # on a real hydra-node and a private Cardano network, needs Docker
 ```
 
