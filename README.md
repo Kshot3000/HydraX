@@ -23,7 +23,7 @@ npm run build
 npm start          # http://127.0.0.1:8787
 ```
 
-Without a Hydra node you can still choose “Try it with play money first”. `npm run build:practice` makes a single page of just that, in `dist-practice/`.
+The website is at `/` and the app at `/app.html`. Without a Hydra node you can still choose “Try it with play money first”. `npm run build:practice` makes a single page of just that, in `dist-practice/`, and `npm run build:site` does the same for the website, in `dist-site/`. Set `VITE_APP_URL` and `VITE_PRACTICE_URL` to say where its buttons lead.
 
 ## Connect a Hydra head
 
@@ -46,7 +46,8 @@ browser + wallet  ──►  HydraX server  ──►  hydra-node  ◄──► 
 | Folder | What is in it |
 | --- | --- |
 | `src/core` | Transactions, payments, history and the simulated head. Runs in the browser and on the server. |
-| `src/app` | The website |
+| `src/app` | The app (`app.html`) |
+| `src/site` | The public website (`index.html`) |
 | `server` | The server between the website and the Hydra node |
 | `test` | Tests |
 
@@ -63,7 +64,7 @@ USDCx token ids come from [Circle's list](https://developers.circle.com/xreserve
 
 ```shell
 npm run dev:server   # the server, restarting on changes
-npm run dev          # the website, at http://localhost:5173
+npm run dev          # the website and app, at http://localhost:5173
 npm test
 npm run typecheck
 npm run test:node    # on a real hydra-node and a private Cardano network, needs Docker

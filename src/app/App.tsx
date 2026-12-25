@@ -22,7 +22,7 @@ const TABS: [Tab, string][] = [
 ]
 
 export function App() {
-  const [practice, setPractice] = useState(__PRACTICE__)
+  const [practice, setPractice] = useState(__PRACTICE__ || new URLSearchParams(location.search).has('practice'))
   return practice ? <Practice leave={__PRACTICE__ ? null : () => setPractice(false)} /> : <Live practise={() => setPractice(true)} />
 }
 
@@ -89,7 +89,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
   return (
     <>
       <header>
-        <h1>HydraX</h1>
+        <h1>{__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}</h1>
         <p className={problem ? 'state bad' : 'state'}>{people.length ? 'Practice mode with play money' : (problem ?? (status ? `Hydra head open${network === 'preprod' ? ', test money only' : ''}` : 'Connecting'))}</p>
         {leave && (
           <button type="button" className="quiet" onClick={leave}>

@@ -30,6 +30,7 @@ header, .people, .safety { padding-inline: max(4vw, 16px); }
 header, .people { background: var(--deep); color: var(--foam); }
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding-block: 10px; }
 h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+h1 a { color: inherit; text-decoration: none; }
 .state { color: var(--mist); font-size: 15px; margin-right: auto; }
 .state.bad { color: #ffb4aa; }
 .people { display: flex; gap: 4px; }
