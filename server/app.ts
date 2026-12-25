@@ -19,6 +19,8 @@ export interface Config {
   token?: string
   /** How long to wait for a payment to be confirmed before saying that it isn't yet. */
   confirmTimeoutMs?: number
+  /** Whether a reverse proxy adds the visitor's address. Without one, visitors could make up their own. */
+  behindProxy?: boolean
 }
 
 class BadRequest extends Error {}
@@ -90,7 +92,8 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const route = `${req.method} ${url.pathname.slice(4)}`
-    const who = req.socket.remoteAddress ?? ''
+    const forwarded = config.behindProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : ''
+    const who = forwarded || (req.socket.remoteAddress ?? '')
     if (req.method === 'POST') limits.use(`post ${who}`, 60)
 
     switch (route) {

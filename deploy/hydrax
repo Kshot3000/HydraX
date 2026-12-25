@@ -1,0 +1,33 @@
+#!/bin/bash
+# The `hydrax` command on the server.
+set -euo pipefail
+self=$(readlink -f "$0")
+[[ $EUID == 0 ]] || exec sudo "$self" "$@"
+cd "$(dirname "$self")"
+source .env
+
+case "${1:-status}" in
+  status)
+    wallet() { docker run --rm --user 0 -v "$PWD/keys:/keys:ro" hydrax node --import tsx server/nodeWallet.ts "$@"; }
+    docker image inspect hydrax >/dev/null 2>&1 || { echo 'Still being installed.' && exit; }
+    echo "Node's wallet:  $(wallet check /keys "$CARDANO_SERVICE" || true)"
+    echo "Its address:    $(wallet show /keys)"
+    echo "Hydra head:     $(docker compose exec -T hydrax node -e "fetch('http://127.0.0.1:8787/api/status').then(r=>r.json()).then(s=>console.log(s.ready?'open, payments work':s.problem??s.error))" 2>/dev/null || echo 'HydraX is not running')"
+    echo "Website:        https://$DOMAIN"
+    ;;
+  logs) docker compose logs -f --tail 100 "${@:2}" ;;
+  backup)
+    # The head's state changes with every payment, so stop the node while copying it.
+    file=/root/hydrax-backup-$(date +%Y%m%d-%H%M).tar.gz
+    trap 'docker compose start hydra-node' EXIT
+    docker compose stop hydra-node
+    (umask 077 && docker run --rm -v hydrax_head:/backup/head:ro -v "$PWD/keys:/backup/keys:ro" caddy:2-alpine tar cz -C /backup . >"$file")
+    echo "Saved $file. It holds the node's keys, so keep it private."
+    ;;
+  update)
+    git -C .. pull --ff-only
+    docker compose up -d --build --remove-orphans
+    docker image prune -f >/dev/null
+    ;;
+  *) echo 'Use: hydrax status | logs [name] | backup | update' && exit 1 ;;
+esac

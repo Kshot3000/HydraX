@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { parseAmount } from '../src/core/value'
 import { createApp } from './app'
 
-const { HYDRA_API = 'http://127.0.0.1:4001', CARDANO_NETWORK = 'preprod', PORT = '8787', HOST = '127.0.0.1', MIN_DEPOSIT = '1', ALLOW_MAINNET } = process.env
+const { HYDRA_API = 'http://127.0.0.1:4001', CARDANO_NETWORK = 'preprod', PORT = '8787', HOST = '127.0.0.1', MIN_DEPOSIT = '1', ALLOW_MAINNET, BEHIND_PROXY } = process.env
 
 if (CARDANO_NETWORK !== 'preprod' && CARDANO_NETWORK !== 'mainnet') throw new Error('CARDANO_NETWORK must be preprod or mainnet')
 if (CARDANO_NETWORK === 'mainnet' && ALLOW_MAINNET !== 'yes')
@@ -12,6 +12,7 @@ const { server } = createApp({
   hydraUrl: HYDRA_API,
   network: CARDANO_NETWORK,
   minDeposit: parseAmount(MIN_DEPOSIT),
+  behindProxy: BEHIND_PROXY === 'yes',
   staticDir: fileURLToPath(new URL('../dist', import.meta.url)),
 })
 server.listen(Number(PORT), HOST, () => console.log(`HydraX is running on http://${HOST}:${PORT} (${CARDANO_NETWORK}, Hydra node at ${HYDRA_API})`))

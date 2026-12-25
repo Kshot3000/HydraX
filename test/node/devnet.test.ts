@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import WebSocket from 'ws'
 import { createApp } from '../../server/app'
+import { openHead } from '../../server/openHead'
 import { type HydraUtxo, fromHydraUtxo, parseHydra } from '../../server/hydra'
 import { readOut, toJson } from '../../src/core/api'
 import { buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
@@ -105,11 +105,8 @@ beforeAll(async () => {
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   await soon(async () => expect((await get('/api/status')).problem).toBe('The Hydra head is not open'))
-  const operator = new WebSocket(`ws://127.0.0.1:${PORT}`)
-  await new Promise((done) => operator.on('open', done))
-  operator.send(JSON.stringify({ tag: 'Init' }))
+  await openHead(`http://127.0.0.1:${PORT}`, join(dir, 'opened'), 10_000)
   await soon(async () => expect((await get('/api/status')).ready).toBe(true))
-  operator.close()
 }, 200_000)
 
 afterAll(() => {

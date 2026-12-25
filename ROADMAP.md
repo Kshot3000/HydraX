@@ -6,7 +6,7 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (our own cardano-node; Blockfrost closes its preprod service on 30 December 2026 and mainnet on 31 January 2027), so that USDCx sent to the phone wallet's address shows up and can be added.
+1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (Demeter's Blockfrost API works; Blockfrost itself closes for preprod on 30 December 2026 and mainnet on 31 January 2027), so that USDCx sent to the phone wallet's address shows up and can be added.
 2. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
 3. **Split by item or by unequal shares,** and reminders for people who haven't paid.
 4. **Send to several Cardano wallets at once.**
@@ -26,8 +26,8 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Needs a decision or access from the owner
 
-- A preprod Hydra head: who runs the nodes, and where.
-- Hosting for the server, which GitHub Pages can't run. The final web address is hydrax.kshot.tech, and passkeys are tied to it.
+- A small server for a preprod Hydra head, set up with `deploy/install.sh`, and a Demeter account for its connection to Cardano.
+- The final web address is hydrax.kshot.tech, and passkeys are tied to it.
 - A till sticker written and tapped with real phones.
 - The phone wallet tried on a real iPhone and a real Android phone. So far it has only passed in Chrome with a simulated passkey.
 - Preprod test with real wallets (Lace, Eternl and others). Some wallets may refuse to sign for money they can't see on Cardano.
@@ -39,6 +39,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- One command sets up a whole server on preprod: Hydra node, HydraX, HTTPS, automatic restarts and backups
 - Tap to pay at a till: one NFC sticker or printed code always leads to the shop's current bill. Chrome on Android writes and locks the stickers. Tested with two browsers and simulated NFC, not with a real sticker yet.
 - A HydraX wallet on the phone: opened with a passkey, restored from a recovery phrase that other Cardano wallets understand, and usable in practice mode.
 - One black look for the website and the app

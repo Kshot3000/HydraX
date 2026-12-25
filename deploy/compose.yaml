@@ -1,0 +1,56 @@
+# Everything a HydraX server needs, on Cardano's preprod test network. Set up by install.sh.
+# Demeter (or any service with the Blockfrost API) is the connection to Cardano, so no Cardano node runs here.
+# Only Caddy is reachable from the internet. The Hydra node's own API must never be: anyone who reaches it can close the head.
+name: hydrax
+
+x-always: &always
+  restart: unless-stopped
+  logging:
+    options: { max-size: 20m, max-file: '3' }
+
+services:
+  hydra-node:
+    <<: *always
+    # Release 2.5.0 can only use Blockfrost itself, which is closing. This is the build of 24 December 2026, which
+    # accepts other services and has the same on-chain scripts as 2.5.0. Move to the next release when it is out.
+    image: ghcr.io/cardano-scaling/hydra-node@sha256:d2d0a69c1d76282eba1a7bda628e439c30ac211030fc815d3a9a5776faf273fa
+    command: >-
+      --node-id hydrax --api-host 0.0.0.0 --api-port 4001 --listen 127.0.0.1:5001 --network preprod
+      --blockfrost /keys/cardano-service.key --blockfrost-url ${CARDANO_SERVICE:?Run install.sh first}
+      --cardano-signing-key /keys/cardano.sk --hydra-signing-key /keys/hydra.sk
+      --ledger-protocol-parameters /rules.json --persistence-dir /head/state
+    stop_grace_period: 1m
+    volumes: ['head:/head', './keys:/keys:ro', './rules.json:/rules.json:ro']
+
+  hydrax:
+    <<: *always
+    build: ..
+    image: hydrax
+    environment:
+      HYDRA_API: http://hydra-node:4001
+      CARDANO_NETWORK: preprod
+      HOST: 0.0.0.0
+      BEHIND_PROXY: 'yes'
+
+  # Opens the head once, as soon as the node's wallet has test ada.
+  opener:
+    <<: *always
+    image: hydrax
+    user: '0'
+    command: node --import tsx server/openHead.ts
+    restart: on-failure
+    environment: { HYDRA_API: 'http://hydra-node:4001', OPENED_FILE: /head/opened }
+    volumes: ['head:/head']
+    depends_on: [hydrax]
+
+  caddy:
+    <<: *always
+    image: caddy:2-alpine
+    ports: ['80:80', '443:443']
+    environment: { DOMAIN: '${DOMAIN:?Run install.sh first}' }
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'certificates:/data']
+    depends_on: [hydrax]
+
+volumes:
+  head:
+  certificates:

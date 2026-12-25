@@ -27,15 +27,25 @@ npm start          # http://127.0.0.1:8787
 
 The website is at `/` and the app at `/app.html`. Without a Hydra node you can still choose “Try it with play money first”. `npm run build:practice` makes a single page of just that, in `dist-practice/`, and `npm run build:site` does the same for the website, in `dist-site/`. Set `VITE_APP_URL` and `VITE_PRACTICE_URL` to say where its buttons lead.
 
-## Connect a Hydra head
+## Run your own server
 
-1. Run a `hydra-node` on preprod with an open head. Hydra's [tutorial](https://hydra.family/head-protocol/docs/tutorial) shows how. Keep its zero-fee ledger parameters.
-2. Copy `.env.example` to `.env` and set `HYDRA_API` to the node's address.
-3. Run `npm start`, and connect a wallet that is set to preprod.
+This sets up everything on Cardano's preprod test network: a Hydra node, HydraX and HTTPS. You need:
 
-Never expose the hydra-node's own API to the internet, because anyone who reaches it can close the head. The HydraX server passes on only balances, payments, deposits and withdrawals.
+- A fresh Ubuntu 24.04 server (x86-64) with 2 GB of memory and 20 GB of disk
+- A web address for it, such as `app.hydrax.kshot.tech`
+- The Blockfrost port for preprod from [Demeter](https://demeter.run), which connects it to Cardano
 
-Your Hydra node's wallet pays the Cardano fees for deposits and withdrawals, so keep ada in it. `MIN_DEPOSIT` and per-visitor limits keep that in check. Behind a reverse proxy, all visitors share one address and so one limit.
+```shell
+curl -fsSL https://raw.githubusercontent.com/Kshot3000/HydraX/main/deploy/install.sh | sudo bash -s -- app.hydrax.kshot.tech
+```
+
+It asks for Demeter's web address and key, then tells you where to send test ada. The head opens by itself once the ada arrives. After that, the `hydrax` command shows how it's doing, and `hydrax backup` saves the keys and the head. **Back up after opening the head.** Without the keys and the head's state, money in the head is stuck.
+
+Not yet run on a public network. Here it has passed with a Hydra node in offline mode, and opening a head has passed on a private Cardano network.
+
+To connect a Hydra node you already run, copy `.env.example` to `.env`, set `HYDRA_API` and run `npm start`. Keep Hydra's zero-fee ledger parameters. Never expose the node's own API to the internet, because anyone who reaches it can close the head. HydraX passes on only balances, payments, deposits and withdrawals.
+
+The Hydra node's wallet pays the Cardano fees for deposits and withdrawals, so keep ada in it. `MIN_DEPOSIT` and per-visitor limits keep that in check. Behind a reverse proxy, set `BEHIND_PROXY=yes`, or all visitors share one limit.
 
 ## How it works
 
