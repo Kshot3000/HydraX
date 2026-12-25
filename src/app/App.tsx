@@ -166,7 +166,7 @@ function History({ activity, contacts }: { activity: Activity[] | undefined; con
   const nameOf = (address: string) => contacts.find((c) => c.address === address)?.name ?? shorten(address)
   const title = (a: Activity) => {
     if (a.kind === 'deposit') return 'Added from Cardano'
-    if (a.kind === 'withdrawal') return 'Withdrawn to Cardano'
+    if (a.kind === 'withdrawal') return a.pending ? 'On its way to Cardano' : 'Withdrawn to Cardano'
     if (!a.others.length) return 'Unknown'
     return a.others.length === 1 ? nameOf(a.others[0]!) : `${a.others.length} people`
   }

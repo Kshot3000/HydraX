@@ -4,15 +4,14 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 ## Next
 
-1. **Deposits and withdrawals on a local Cardano network.** Extend `npm run test:node` with a private cardano-node, as in Hydra's own demo, so that both settle for real. Show a withdrawal that is still on its way in the app.
-2. **Checkout for shops.** A small API so that a web shop can create a payment request and ask whether it was paid, with an embeddable button.
-3. **Payouts from a file.** Paste or upload a list of addresses and amounts (payroll, refunds), review it, pay in batches.
-4. **Address book.** Saved names for the people you pay, kept in the browser.
-5. **Receipts and export.** A receipt per payment and a CSV of the history.
-6. **Keep history on the server's disk,** so that a restart does not depend on the node's replay and long histories stay fast.
-7. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment, or to pay into an output the recipient already has.
-8. **Repeat payments and subscriptions,** approved by the payer within a limit.
-9. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+1. **Checkout for shops.** A small API so that a web shop can create a payment request and ask whether it was paid, with an embeddable button.
+2. **Payouts from a file.** Paste or upload a list of addresses and amounts (payroll, refunds), review it, pay in batches.
+3. **Address book.** Saved names for the people you pay, kept in the browser.
+4. **Receipts and export.** A receipt per payment and a CSV of the history.
+5. **Keep history on the server's disk,** so that a restart does not depend on the node's replay and long histories stay fast.
+6. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment, or to pay into an output the recipient already has.
+7. **Repeat payments and subscriptions,** approved by the payer within a limit.
+8. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ## Needs a decision or access from the owner
 
@@ -27,5 +26,6 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 ## Done
 
+- Deposits and withdrawals settled on a private Cardano network
 - Payments, balances and history tested on a real hydra-node
 - Payments to one or many, payment requests with QR codes, deposits, withdrawals, practice mode

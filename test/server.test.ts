@@ -118,10 +118,14 @@ test('follows a deposit from Cardano into the balance, and a withdrawal back', a
   await vi.waitFor(async () => expect((await deposits())[0].stage).toBe('approved'))
   emit({ tag: 'CommitFinalized', depositTxId: id })
   await vi.waitFor(async () => expect(await deposits()).toEqual([]))
-  emit({ tag: 'DecommitFinalized', distributedUTxO: toHydraUtxo([utxo(alice.address, out.value)]) })
+  const leaving = toHydraUtxo([utxo(alice.address, out.value)])
+  emit({ tag: 'DecommitApproved', decommitTxId: 'ab'.repeat(32), utxoToDecommit: leaving })
+  await vi.waitFor(async () => expect((await get(`/api/activity?addresses=${alice.address}`))[0]).toMatchObject({ kind: 'withdrawal', pending: true }))
+  emit({ tag: 'DecommitFinalized', distributedUTxO: leaving })
   await vi.waitFor(async () => {
     const seen = await get(`/api/activity?addresses=${alice.address}`)
     expect(seen.slice(0, 2).map((a: any) => [a.kind, a.amount])).toEqual([['withdrawal', '-7000000'], ['deposit', '7000000']])
+    expect(seen[0].pending).toBeUndefined()
   })
 })
 

@@ -128,7 +128,11 @@ export class HeadMirror {
       case 'CommitRecovered':
         this.pending.delete(e.recoveredTxId)
         break
+      case 'DecommitApproved':
+        this.history.add({ id: e.decommitTxId, kind: 'withdrawal', time, from: fromHydraUtxo(e.utxoToDecommit), to: [], pending: true })
+        break
       case 'DecommitFinalized': {
+        if (this.history.settleWithdrawal()) break
         const outs = fromHydraUtxo(e.distributedUTxO)
         if (outs[0]) this.history.add({ id: outs[0].ref.split('#')[0]!, kind: 'withdrawal', time, from: outs, to: [] })
         break

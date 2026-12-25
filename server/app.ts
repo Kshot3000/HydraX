@@ -14,6 +14,8 @@ export interface Config {
   /** The smallest USDCx deposit. The operator pays Cardano fees for each one. */
   minDeposit: bigint
   staticDir?: string
+  /** Overrides the USDCx token, for private test networks. */
+  token?: string
   /** How long to wait for a payment to be confirmed before saying that it isn't yet. */
   confirmTimeoutMs?: number
 }
@@ -25,7 +27,7 @@ const DRAFT_LIFETIME = 15 * 60_000
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
 export function createApp(config: Config): { server: Server; stop: () => void } {
-  const token = USDCX[config.network]
+  const token = config.token ?? USDCX[config.network]
   const node = new HydraNode(config.hydraUrl.replace(/\/$/, ''))
   const mirror = new HeadMirror(token)
   const streams = new Set<ServerResponse>()

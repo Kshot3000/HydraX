@@ -11,6 +11,8 @@ export interface Activity {
   /** Who was on the other side of a payment. */
   others: string[]
   note?: string
+  /** A withdrawal that Cardano hasn't settled yet. */
+  pending?: boolean
 }
 
 export interface Entry {
@@ -20,6 +22,7 @@ export interface Entry {
   from: TxOut[]
   to: TxOut[]
   note?: string
+  pending?: boolean
 }
 
 const held = (outs: TxOut[], mine: Set<string>): Value => addValues(...outs.filter((o) => mine.has(o.address)).map((o) => o.value))
@@ -34,7 +37,7 @@ export function viewEntry(e: Entry, mine: Set<string>, token: string): Activity 
   // Splitting your own balance before a withdrawal moves nothing.
   if (amount === 0n && lovelace === 0n) return null
   const others = [...new Set((spent ? e.to : e.from).map((o) => o.address).filter((a) => !mine.has(a)))]
-  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(e.note && { note: e.note }) }
+  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(e.note && { note: e.note }), ...(e.pending && { pending: true }) }
 }
 
 /** Remembers outputs and transactions, so that past payments can be shown. */
@@ -54,7 +57,7 @@ export class History {
     const from = tx.inputs.flatMap((ref) => this.outputs.get(ref) ?? [])
     for (const ref of tx.inputs) this.outputs.delete(ref)
     if (kind === 'payment') this.know(tx.outputs.map((o, i) => [`${tx.txId}#${i}`, o]))
-    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note })
+    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note, pending: kind === 'withdrawal' })
     return tx
   }
 
@@ -63,6 +66,13 @@ export class History {
     this.seen.add(e.id)
     this.entries.push(e)
     if (this.entries.length > this.limit) this.seen.delete(this.entries.shift()!.id)
+  }
+
+  /** A head settles one withdrawal at a time, so there is only ever one to mark. Returns whether there was. */
+  settleWithdrawal(): boolean {
+    const pending = this.entries.filter((e) => e.pending)
+    for (const e of pending) e.pending = false
+    return pending.length > 0
   }
 
   has = (id: string) => this.seen.has(id)
