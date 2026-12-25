@@ -9,7 +9,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 1. **A HydraX wallet on the phone.** Tapping opens the phone's normal browser, where Cardano wallet extensions don't exist. So HydraX needs its own spending wallet: created in seconds, unlocked with Face ID or a fingerprint through a passkey (WebAuthn PRF: iOS 18.4 or later, and Android with Google Password Manager), backed up with a recovery phrase, and topped up from any Cardano wallet. Tell people to keep only spending money in it. Passkeys belong to one web address, so choose the final address before anyone uses real money.
 2. **Tap to pay at a till.** An NFC sticker holds a fixed link to the till. The shop types an amount, the customer taps and sees the bill. Works on iPhone XS and later (tap the notification that appears) and on Android phones with NFC. Chrome on Android can also write the stickers from inside HydraX.
 3. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
-4. **Address book.** Saved names for the people you pay, and one-tap repeat payments.
+4. **Look and feel.** Restyle the app and the website together, once Kshot has picked a direction. The website thread leads this.
 5. **Split by item or by unequal shares,** and reminders for people who haven't paid.
 6. **Send to several Cardano wallets at once.**
 7. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
@@ -39,6 +39,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- App rebuilt for phones: amount first, then person, then one confirm. People can be saved by name.
 - Send to any Cardano wallet, for people who don’t use HydraX
 - Split a bill with one link that shows who has paid
 - Deposits and withdrawals settled on a private Cardano network

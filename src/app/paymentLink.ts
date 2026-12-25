@@ -10,6 +10,8 @@ export interface PaymentRequest {
   ref: string
   /** How many people this is sent to, when a bill is split. Each pays `amount`. */
   people: number
+  /** How many ways the bill was split, counting the person asking. Not part of the link. */
+  split?: number
 }
 
 export const MAX_SPLIT = 30
