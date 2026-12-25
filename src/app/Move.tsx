@@ -4,9 +4,9 @@ import { balance, buildSplit, checkDraft, planDeposit } from '../core/payments'
 import { addSignatures } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
 import { leaveHead } from './leave'
-import { rulesFor } from './Pay'
+import { rulesFor } from './Send'
 import type { Account } from './useHead'
-import { Field, type Say, useAction } from './ui'
+import { Field, Message, type Say, useAction } from './ui'
 import type { Wallet } from './wallets'
 
 interface Props {
@@ -14,7 +14,6 @@ interface Props {
   status: Status
   wallet: Wallet
   account: Account
-  say: Say
   done: () => void
 }
 
@@ -25,10 +24,11 @@ const STAGES: Record<PendingDeposit['stage'], string> = {
   expired: 'Not taken in time. You can get it back.',
 }
 
-export function Move({ head, status, wallet, account, say, done }: Props) {
+export function Move({ head, status, wallet, account, done }: Props) {
   const [way, setWay] = useState<'in' | 'out'>('in')
   const [amount, setAmount] = useState('')
   const [ada, setAda] = useState('5')
+  const [message, say] = useState<Parameters<Say>[0]>(null)
   const { busy, run } = useAction(say)
   const rules = rulesFor(status)
   const practice = status.mode === 'practice'
@@ -86,6 +86,7 @@ export function Move({ head, status, wallet, account, say, done }: Props) {
       {way === 'in' && (
         <Field id="move-ada" label="Ada to bring along" inputMode="decimal" suffix="ada" value={ada} onChange={(e) => setAda(e.target.value)} hint="Each payment to someone new needs about 1.2 ada. What you don’t use stays yours." required />
       )}
+      <Message message={message} />
       <button className="main" disabled={!!busy || !status.ready}>
         {busy ?? (way === 'in' ? 'Add money' : 'Withdraw')}
       </button>

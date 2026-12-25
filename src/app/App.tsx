@@ -1,25 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { type Head, type Status, toJson } from '../core/api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Head, Status } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { USDCX } from '../core/network'
 import { balance } from '../core/payments'
 import { PracticeHead } from '../core/practiceHead'
 import { formatAmount } from '../core/value'
+import { Ask, Done, payersOf } from './Ask'
+import { Home, readAmount } from './Home'
 import { Move } from './Move'
-import { Pay } from './Pay'
-import { Request } from './GetPaid'
+import { type Receipt, Send } from './Send'
 import { liveHead } from './liveHead'
-import { type PaymentRequest, readRequest, showNote } from './paymentLink'
-import { Copy, type Say, shorten } from './ui'
+import { type PaymentRequest, newRequest, readRequest, shareOf, showNote } from './paymentLink'
+import { type Contact, type Requests, saveContacts, saveRequests, savedContacts, savedRequests } from './saved'
+import { Copy, Field, Top, shorten } from './ui'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
-
-type Tab = 'pay' | 'request' | 'move'
-const TABS: [Tab, string][] = [
-  ['pay', 'Pay'],
-  ['request', 'Get paid'],
-  ['move', 'Add or withdraw'],
-]
 
 export function App() {
   const [practice, setPractice] = useState(__PRACTICE__ || new URLSearchParams(location.search).has('practice'))
@@ -44,6 +39,7 @@ function Live({ practise }: { practise: () => void }) {
 interface ShellProps {
   head: Head
   wallet: Wallet | null
+  /** Practice mode: everyone whose wallet can be used on this page. */
   people: Wallet[]
   friends?: Wallet[]
   choose: (w: Wallet) => void
@@ -51,13 +47,55 @@ interface ShellProps {
   practise?: () => void
 }
 
+type View = 'home' | 'send' | 'ask' | 'wallet' | 'paid'
+const MAX_RECENT = 8
+const MAX_OPEN_REQUESTS = 20
+
 function Shell({ head, wallet, people, friends = [], choose, leave, practise }: ShellProps) {
   const { status, account, error, refresh } = useHead(head, wallet)
-  const [tab, setTab] = useState<Tab>('pay')
-  const [message, say] = useState<Parameters<Say>[0]>(null)
+  const practice = people.length > 0
+  const [view, setView] = useState<View>('home')
+  const [amount, setAmount] = useState('')
   const [toPay, setToPay] = useState<PaymentRequest | null>(null)
-  const [asked, setAsked] = useState<Requests>(people.length ? {} : savedRequests)
+  const [linkProblem, setLinkProblem] = useState<string | null>(null)
+  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [requests, setRequests] = useState<Requests>(practice ? {} : savedRequests)
+  const [asking, setAsking] = useState<{ ref: string; total: bigint | null } | null>(null)
+  const [contacts, setContacts] = useState<Contact[]>(practice ? [] : savedContacts)
+  const pushed = useRef(false)
   const network = status?.network
+
+  // Each screen is a step in the browser's history, so a phone's back gesture returns here instead of leaving.
+  const show = useCallback((next: View) => {
+    if (!pushed.current) {
+      try {
+        history.pushState({ hydrax: true }, '')
+        pushed.current = history.state?.hydrax === true
+      } catch {}
+    }
+    setView(next)
+    scrollTo(0, 0)
+  }, [])
+  const reset = useCallback(() => {
+    setView('home')
+    setToPay(null)
+    setReceipt(null)
+    setAsking(null)
+  }, [])
+  const home = useCallback(() => {
+    if (pushed.current) return history.back()
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+    reset()
+  }, [reset])
+  useEffect(() => {
+    const back = () => {
+      if (!pushed.current) return
+      pushed.current = false
+      reset()
+    }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [reset])
 
   // A payment link opens straight on the bill.
   useEffect(() => {
@@ -65,132 +103,195 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
     const read = () => {
       try {
         const r = readRequest(location.hash, network)
-        if (r) {
-          setToPay(r)
-          setTab('pay')
-        }
+        if (!r) return
+        // Paid or not, going back shouldn't open the bill again.
+        history.replaceState(null, '', location.pathname + location.search)
+        setToPay(r)
+        show('send')
       } catch (e) {
-        say({ text: (e as Error).message, bad: true })
+        setLinkProblem((e as Error).message)
       }
     }
     read()
     addEventListener('hashchange', read)
     return () => removeEventListener('hashchange', read)
-  }, [network])
+  }, [network, show])
 
-  const clearRequest = useCallback(() => {
-    setToPay(null)
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search)
-  }, [])
-  const others = people.filter((p) => p !== wallet)
-  const contacts = [...others, ...friends].map(({ name, address }) => ({ name, address }))
   const problem = error ?? status?.problem
+  const state = practice ? 'Play money' : (problem ?? (status ? (network === 'preprod' ? 'Test money only' : null) : 'Connecting'))
+  const header = (
+    <header>
+      <h1>{__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}</h1>
+      {state && !(problem && !wallet) && <p className={problem ? 'state bad' : 'state'}>{state}</p>}
+      {wallet && practice && (
+        <select
+          aria-label="Whose wallet to use"
+          value={wallet.address}
+          onChange={(e) => {
+            choose(people.find((p) => p.address === e.target.value)!)
+            home()
+          }}
+        >
+          {people.map((p) => (
+            <option key={p.address} value={p.address}>
+              {p.name === 'You' ? 'You (Alex)' : `As ${p.name}`}
+            </option>
+          ))}
+        </select>
+      )}
+    </header>
+  )
+  if (!wallet || !status)
+    return (
+      <>
+        {header}
+        <Welcome status={status} problem={linkProblem ?? problem} request={toPay} choose={choose} practise={practise} />
+        <Safety practice={practice} parties={status?.parties} />
+      </>
+    )
+
+  // To the other practice people, "You" needs a name of its own.
+  const named: Contact[] = [...people.filter((p) => p !== wallet), ...friends, ...contacts].map(({ name, address }) => ({ name: name === 'You' ? 'Alex' : name, address }))
+  const nameOf = (address: string) => named.find((c) => c.address === address)?.name ?? shorten(address)
+  const recent = [...new Set((account?.activity ?? []).flatMap((a) => a.others))].filter((a) => !wallet.addresses.includes(a) && !named.some((c) => c.address === a))
+  const payable = [...named, ...recent.slice(0, MAX_RECENT).map((address) => ({ address, name: `addr…${address.slice(-4)}` }))]
+  const held = account && balance(account.utxos, USDCX[status.network])
+  const mine = requests[wallet.address] ?? []
+  const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
+  const shown = asking && mine.find((r) => r.ref === asking.ref)
+
+  const keep = (list: PaymentRequest[]) => {
+    const next = { ...requests, [wallet.address]: list.slice(0, MAX_OPEN_REQUESTS) }
+    setRequests(next)
+    if (!practice) saveRequests(next)
+  }
+  const ask = (split: number) => {
+    const total = readAmount(amount)
+    const r = { ...newRequest(wallet.address, shareOf(total, split), '', Math.max(split - 1, 1)), split }
+    keep([r, ...unpaid])
+    setAsking({ ref: r.ref, total })
+    setAmount('')
+    show('ask')
+  }
 
   return (
-    <>
-      <header>
-        <h1>{__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}</h1>
-        <p className={problem ? 'state bad' : 'state'}>{people.length ? 'Practice mode with play money' : (problem ?? (status ? `Hydra head open${network === 'preprod' ? ', test money only' : ''}` : 'Connecting'))}</p>
-        {leave && (
-          <button type="button" className="quiet" onClick={leave}>
-            {people.length ? 'Leave practice' : 'Disconnect'}
-          </button>
-        )}
-      </header>
-      {wallet && people.length > 0 && (
-        <nav className="people" aria-label="Whose wallet to look through">
-          {people.map((p) => (
-            <button type="button" key={p.address} aria-pressed={p === wallet} onClick={() => (choose(p), say(null))}>
-              {p.name}
+    <div className={`app at-${view}`}>
+      <main>
+        {(view === 'home' || view === 'wallet') && header}
+        {(view === 'home' || view === 'wallet') && (
+          <Home amount={amount} setAmount={setAmount} held={held} ready={status.ready} pay={() => show('send')} ask={() => ask(1)} split={() => ask(2)} add={() => show('wallet')}>
+            <button type="button" className="purse" onClick={() => show('wallet')}>
+              <span>Balance</span>
+              <b>{held === null ? '…' : formatAmount(held)}</b>
             </button>
-          ))}
-        </nav>
-      )}
-      {!wallet || !status ? (
-        <Welcome status={status} problem={problem} request={toPay} choose={choose} practise={practise} />
-      ) : (
-        <main>
-          <section className="purse">
-            <h2>{people.length && wallet.name !== 'You' ? `${wallet.name} has` : 'You have'}</h2>
-            <p className="balance">
-              {account ? formatAmount(balance(account.utxos, USDCX[status.network])) : '…'} <span>USDCx</span>
-            </p>
-            <p className="ada">{account ? `and ${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments` : ' '}</p>
-            <History activity={account?.activity} contacts={contacts} />
-            <footer>
-              <span title={wallet.address}>{shorten(wallet.address)}</span>
-              <Copy text={wallet.address}>Copy address</Copy>
-            </footer>
-          </section>
-          <section className="desk">
-            <div className="tabs" role="group" aria-label="What to do">
-              {TABS.map(([id, label]) => (
-                <button type="button" key={id} aria-pressed={tab === id} onClick={() => (setTab(id), say(null))}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div role="status">{message && <p className={message.bad ? 'message bad' : 'message'}>{message.text}</p>}</div>
-            {account && (
-              <div key={wallet.address}>
-                {tab === 'pay' && (
-                  <Pay head={head} status={status} wallet={wallet} utxos={account.utxos} request={toPay} clearRequest={clearRequest} contacts={contacts} say={say} done={() => void refresh()} />
-                )}
-                {tab === 'request' && (
-                  <Request
-                    wallet={wallet}
-                    activity={account.activity}
-                    say={say}
-                    request={asked[wallet.address] ?? null}
-                    setRequest={(r) => {
-                      const next = { ...asked, [wallet.address]: r }
-                      setAsked(next)
-                      if (!people.length) saveRequests(next)
-                    }}
-                    contacts={contacts}
-                    tryAs={others.map((p) => ({
-                      name: p.name === 'You' ? 'yourself' : p.name,
-                      open: () => {
-                        setToPay(asked[wallet.address] ?? null)
-                        choose(p)
-                        setTab('pay')
-                      },
-                    }))}
-                  />
-                )}
-                {tab === 'move' && <Move head={head} status={status} wallet={wallet} account={account} say={say} done={() => void refresh()} />}
-              </div>
+            {linkProblem && <p className="message bad">{linkProblem}</p>}
+            {unpaid[0] && (
+              <button type="button" className="open" onClick={() => (setAsking({ ref: unpaid[0]!.ref, total: null }), show('ask'))}>
+                {unpaid[0].note || 'Your request'}: {payersOf(unpaid[0], account?.activity ?? []).length} of {unpaid[0].people} paid
+              </button>
             )}
-          </section>
-        </main>
-      )}
-      <Safety practice={people.length > 0} parties={status?.parties} />
-    </>
+          </Home>
+        )}
+        {view === 'send' && account && (
+          <Send
+            key={toPay?.ref}
+            head={head}
+            status={status}
+            wallet={wallet}
+            utxos={account.utxos}
+            amount={readAmount(amount)}
+            request={toPay}
+            people={payable}
+            nameOf={nameOf}
+            back={home}
+            done={(r) => {
+              setReceipt(r)
+              setAmount('')
+              setView('paid')
+              void refresh()
+            }}
+          />
+        )}
+        {view === 'paid' && receipt && (
+          <Done amount={receipt.amount} title={receipt.title} detail={receipt.detail} close={home}>
+            {receipt.stranger && !practice && (
+              <SaveName
+                save={(name) => {
+                  const next = [...contacts, { name, address: receipt.stranger! }]
+                  setContacts(next)
+                  saveContacts(next)
+                }}
+              />
+            )}
+          </Done>
+        )}
+        {view === 'ask' && shown && (
+          <Ask
+            request={shown}
+            total={asking.total}
+            change={(r) => keep(mine.map((x) => (x.ref === r.ref ? r : x)))}
+            activity={account?.activity ?? []}
+            nameOf={nameOf}
+            back={home}
+            tryAs={people
+              .filter((p) => p !== wallet)
+              .map((p) => ({
+                name: p.name === 'You' ? 'Alex' : p.name,
+                open: () => {
+                  setToPay(shown)
+                  choose(p)
+                  show('send')
+                },
+              }))}
+          />
+        )}
+      </main>
+      <aside>
+        <Top title={practice && wallet.name !== 'You' ? `${wallet.name}’s money` : 'Your money'} back={home} />
+        <p className="balance">
+          {held === null ? '…' : formatAmount(held)} <span>USDCx</span>
+        </p>
+        <p className="ada">{account && `${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments`}</p>
+        {account && (
+          <details className="move">
+            <summary>Add or withdraw</summary>
+            <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
+          </details>
+        )}
+        <History activity={account?.activity} nameOf={nameOf} />
+        <p className="mine">
+          <span title={wallet.address}>{shorten(wallet.address)}</span>
+          <Copy text={wallet.address}>Copy address</Copy>
+          {leave && (
+            <button type="button" className="quiet" onClick={leave}>
+              {practice ? 'Leave practice' : 'Disconnect'}
+            </button>
+          )}
+        </p>
+        <Safety practice={practice} parties={status.parties} />
+      </aside>
+    </div>
   )
 }
 
-type Requests = Record<string, PaymentRequest | null>
-const REQUESTS_KEY = 'hydrax-requests'
-
-// An open request survives closing the page. Its address and amount are nothing the payer doesn't see.
-function savedRequests(): Requests {
-  try {
-    const saved = JSON.parse(localStorage.getItem(REQUESTS_KEY) ?? '{}') as Requests
-    return Object.fromEntries(Object.entries(saved).map(([k, r]) => [k, r && { ...r, amount: BigInt(r.amount) }]))
-  } catch {
-    return {}
-  }
-}
-function saveRequests(requests: Requests) {
-  try {
-    localStorage.setItem(REQUESTS_KEY, toJson(requests))
-  } catch {
-    // Private windows can refuse. The request still works until the page closes.
-  }
+function SaveName({ save }: { save: (name: string) => void }) {
+  const [name, setName] = useState('')
+  const [saved, setSaved] = useState(false)
+  if (saved) return <p>Saved as {name}</p>
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        save(name.trim())
+        setSaved(true)
+      }}
+    >
+      <Field id="save-name" label="Pay them by name next time" placeholder="Their name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} suffix={<button className="quiet" disabled={!name.trim()}>Save</button>} />
+    </form>
+  )
 }
 
-function History({ activity, contacts }: { activity: Activity[] | undefined; contacts: { name: string; address: string }[] }) {
-  const nameOf = (address: string) => contacts.find((c) => c.address === address)?.name ?? shorten(address)
+function History({ activity, nameOf }: { activity: Activity[] | undefined; nameOf: (address: string) => string }) {
   const title = (a: Activity) => {
     if (a.kind === 'deposit') return 'Added from Cardano'
     if (a.kind === 'withdrawal') {
@@ -241,11 +342,9 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
   }
   return (
     <main className="welcome">
-      <section className="purse">
-        <h2 className="pitch">{request ? `Pay ${formatAmount(request.amount)} USDCx` : 'Digital dollars that move the moment you send them'}</h2>
-        <p>{request ? request.note || 'Someone sent you a payment request.' : 'Pay anyone in USDCx, collect payments with a QR code, and move money back to Cardano when you like. Payments run in a Hydra head, so they cost no fee.'}</p>
-      </section>
-      <section className="desk">
+      <h2>{request ? `Pay ${formatAmount(request.amount)} USDCx` : 'Pay anyone in USDCx, right away'}</h2>
+      <p>{request ? request.note || 'Someone sent you a payment request.' : 'Pay, split bills and get paid with no payment fee.'}</p>
+      <section>
         <h3>Connect your Cardano wallet</h3>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
         <div className="wallets">
@@ -258,8 +357,8 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
         </div>
         {!wallets.length && <p>No Cardano wallet was found in this browser. Install one, such as Lace or Eternl, and reload.</p>}
         {practise && (
-          <button type="button" className="quiet" onClick={practise}>
-            Try it with play money first
+          <button type="button" className="main" onClick={practise}>
+            Try it with play money
           </button>
         )}
       </section>
