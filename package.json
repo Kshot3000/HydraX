@@ -20,8 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/familjen-grotesk": "^5.3.1",
-    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/geist": "^5.3.1",
     "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
     "@scure/base": "^2.5.1",

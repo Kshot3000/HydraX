@@ -1,4 +1,4 @@
-import '@fontsource-variable/familjen-grotesk'
+import '@fontsource-variable/geist'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { App } from './App'

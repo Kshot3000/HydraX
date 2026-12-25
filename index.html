@@ -3,17 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <title>HydraX</title>
-    <meta name="claude:search" content="Public website for HydraX, an open source app for paying with USDCx on Cardano through Hydra. Opens on a phone you can pay with, using play money, over a flowing ribbon of colour. Then bill splitting, paying in shops, how a Hydra head works and who could take the money. Landing page, crypto payments homepage." />
+    <meta name="claude:search" content="Public website for HydraX, an open source app for paying with USDCx on Cardano through Hydra. Opens on a phone you can pay with, using play money, on black, with fine lines of blue light. Then bill splitting, paying in shops, how a Hydra head works and who could take the money. Landing page, crypto payments homepage." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Pay at the counter, split the bill and send money in USDCx on Cardano. Payments run in a Hydra head, so they are quick and carry no fee. Open source." />
-    <meta name="theme-color" content="#ffffff" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%231746ff'/%3E%3Cpath d='M20 31V10M20 31c0-9-9-7.5-9-16M20 31c0-9 9-7.5 9-16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <meta name="theme-color" content="#07080a" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%2307080a'/%3E%3Cpath d='M20 31V10M20 31c0-9-9-7.5-9-16M20 31c0-9 9-7.5 9-16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
     <script>
       // Payment links made before the website existed point here. The app is at app.html.
       if (location.hash.startsWith('#pay?')) location.replace('%VITE_APP_URL%' + location.hash)
     </script>
   </head>
-  <body data-look="day">
+  <body>
     <a class="skip" href="#main">Skip to content</a>
     <header>
       <a class="logo" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /></svg>HydraX</a>
@@ -162,6 +162,11 @@ npm install
 npm run build
 npm start</pre>
         </div>
+      </section>
+      <section class="end">
+        <canvas id="end-art" aria-hidden="true"></canvas>
+        <h2>Send your first payment</h2>
+        <a class="button" href="%VITE_PRACTICE_URL%">Try it with play money</a>
       </section>
     </main>
     <footer>

@@ -121,7 +121,12 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
   const state = practice ? 'Play money' : (problem ?? (status ? (network === 'preprod' ? 'Test money only' : null) : 'Connecting'))
   const header = (
     <header>
-      <h1>{__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}</h1>
+      <h1>
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" />
+        </svg>
+        {__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}
+      </h1>
       {state && !(problem && !wallet) && <p className={problem ? 'state bad' : 'state'}>{state}</p>}
       {wallet && practice && (
         <select

@@ -22,9 +22,9 @@ export function verdict(moods: Mood[]): { kind: 'safe' | 'stuck' | 'lost'; title
 const BADGE: Record<Mood, [string, string]> = {
   honest: ['var(--good)', '<path d="m19 29 7 7 12-14"/>'],
   cheating: ['var(--bad)', '<path d="m21 21 14 14M35 21 21 35"/>'],
-  offline: ['#8a93a8', '<path d="M20 28h16"/>'],
+  offline: ['#6b7280', '<path d="M20 28h16"/>'],
 }
-const face = (mood: Mood) => `<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="${BADGE[mood][0]}"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${BADGE[mood][1]}</g></svg>`
+const face = (mood: Mood) => `<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="${BADGE[mood][0]}"/><g fill="none" stroke="var(--bg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${BADGE[mood][1]}</g></svg>`
 
 export function startSafety() {
   let moods: Mood[] = ['honest', 'cheating', 'cheating', 'cheating', 'cheating']
