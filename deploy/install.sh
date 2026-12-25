@@ -9,9 +9,20 @@ main() {
   local domain=${1:-app.hydrax.kshot.tech} home=/opt/hydrax demeter=https://cardano-preprod.blockfrost-m1.dmtr.host url key
   [[ $EUID == 0 ]] || fail 'Run this as root, for example with sudo.'
   [[ $domain =~ ^[a-z0-9.-]+\.[a-z]+$ ]] || fail "“$domain” is not a web address like app.example.com."
-  [[ $(uname -m) == x86_64 ]] || fail 'This needs an Intel or AMD (x86-64) server, not ARM.'
   command -v apt-get >/dev/null || fail 'This needs Ubuntu or Debian.'
-  (($(awk '/MemTotal/ {print $2}' /proc/meminfo) > 1800000)) || fail 'This needs a server with at least 2 GB of memory.'
+  (($(awk '/MemTotal/ {print $2}' /proc/meminfo) > 900000)) || fail 'This needs a server with at least 1 GB of memory.'
+
+  # Building the app needs more memory than running it, so small servers borrow some disk.
+  if (($(awk '/MemTotal|SwapTotal/ {n += $2} END {print n}' /proc/meminfo) < 3000000)) && [[ ! -e /swapfile ]]; then
+    echo '→ Adding 2 GB of swap'
+    fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+    echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  fi
+  # Oracle's Ubuntu blocks web traffic until told otherwise.
+  if iptables -C INPUT -j REJECT --reject-with icmp-host-prohibited 2>/dev/null; then
+    for port in 80 443; do iptables -C INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport $port -j ACCEPT; done
+    ! command -v netfilter-persistent >/dev/null || netfilter-persistent save >/dev/null 2>&1
+  fi
 
   echo '→ Installing Docker'
   export DEBIAN_FRONTEND=noninteractive

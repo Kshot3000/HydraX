@@ -31,7 +31,7 @@ The website is at `/` and the app at `/app.html`. Without a Hydra node you can s
 
 This sets up everything on Cardano's preprod test network: a Hydra node, HydraX and HTTPS. You need:
 
-- A fresh Ubuntu 24.04 server (x86-64) with 2 GB of memory and 20 GB of disk
+- A fresh Ubuntu 24.04 server (x86-64 or ARM) with 1 GB of memory and 20 GB of disk, with ports 80 and 443 open
 - A web address for it, such as `app.hydrax.kshot.tech`
 - The Blockfrost port for preprod from [Demeter](https://demeter.run), which connects it to Cardano
 
