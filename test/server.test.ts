@@ -17,6 +17,8 @@ let ledger: Utxo[]
 let calls: { route: string; body: any }[]
 let answer: Record<string, { status: number; body: unknown }>
 let node: Server
+let service: Server
+const lookups: string[] = []
 let sockets: WebSocketServer
 let app: ReturnType<typeof createApp>
 let base: string
@@ -43,7 +45,15 @@ beforeAll(async () => {
   sockets.on('connection', (s) => s.send(writeHydra(greetings)))
   const hydraUrl = await listen(node)
   calls = []
-  app = createApp({ hydraUrl, network: 'preprod', minDeposit: 1_000_000n, confirmTimeoutMs: 300 })
+  service = createServer((req, res) => {
+    lookups.push(`${req.headers.project_id} ${req.url}`)
+    const page = Number(new URL(req.url!, 'http://x').searchParams.get('page'))
+    const u = (output_index: number) => ({ tx_hash: 'cd'.repeat(32), output_index, amount: [{ unit: 'lovelace', quantity: '2000000' }, { unit: token, quantity: '9007199254740993' }], data_hash: null, inline_datum: null, reference_script_hash: null })
+    if (req.url!.includes(bob.address)) return res.writeHead(404).end('{"status_code":404}')
+    if (!req.url!.includes(alice.address)) return res.writeHead(500).end('broken')
+    res.end(JSON.stringify(page === 1 ? Array.from({ length: 100 }, (_, i) => u(i)) : [{ ...u(100), inline_datum: '00' }]))
+  })
+  app = createApp({ hydraUrl, network: 'preprod', minDeposit: 1_000_000n, confirmTimeoutMs: 300, cardano: { url: await listen(service), key: 'secret' } })
   base = await listen(app.server)
   await vi.waitFor(async () => expect((await get('/api/status')).ready).toBe(true))
 })
@@ -51,12 +61,27 @@ afterAll(() => {
   app.stop()
   sockets.close()
   node.close()
+  service.close()
 })
 beforeEach(() => {
   calls = []
   answer = {}
   ledger = [utxo(alice.address, { lovelace: 9_000_000n, [token]: 2n ** 60n + 1n }), utxo(bob.address, { lovelace: 2_000_000n })]
   emit({ tag: 'NodeSynced' })
+})
+
+test('looks up what a phone wallet holds on Cardano, and keeps the key to itself', async () => {
+  const [mine, again] = await Promise.all([1, 2].map(() => get(`/api/cardano?addresses=${alice.address}`)))
+  expect(mine).toHaveLength(101)
+  expect(mine[0]).toEqual({ ref: `${'cd'.repeat(32)}#0`, address: alice.address, value: { lovelace: '2000000', [token]: '9007199254740993' } })
+  expect(mine[100].special).toBe(true)
+  expect(again).toEqual(mine)
+  expect(lookups).toHaveLength(2) // two pages, asked for once
+  expect(lookups[0]).toMatch(/^secret /)
+  expect(await get(`/api/cardano?addresses=${bob.address}`)).toEqual([])
+  const failed = await get(`/api/cardano?addresses=${person(9).address}`)
+  expect(failed.error).toMatch(/can’t be looked up/)
+  expect(JSON.stringify(failed)).not.toContain('secret')
 })
 
 test('shows a shop’s bill at its till, and only the shop can change it', async () => {

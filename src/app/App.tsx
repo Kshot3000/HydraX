@@ -40,6 +40,7 @@ function Practice({ leave }: { leave: (() => void) | null }) {
   const [wallet, setWallet] = useState(made[0]!)
   const addPhone = (w: Wallet) => {
     if (!head.has(w.address)) head.give(w.address, 'head', { lovelace: 6_000_000n, [USDCX.preprod]: 50_000_000n })
+    if (!head.cardanoUtxos([w.address]).length) head.give(w.address, 'cardano', { lovelace: 3_000_000n, [USDCX.preprod]: 25_000_000n })
     setPhone(w)
     setWallet(w)
   }
@@ -207,7 +208,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
     return (
       <>
         {header}
-        <Welcome status={status} problem={linkProblem ?? problem} request={toPay} till={till} choose={choose} practise={practise} />
+        <Welcome head={head} status={status} problem={linkProblem ?? problem} request={toPay} till={till} choose={choose} practise={practise} />
         <Safety practice={practice} parties={status?.parties} />
       </>
     )
@@ -219,6 +220,8 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const payable = [...named, ...recent.slice(0, MAX_RECENT).map((address) => ({ address, name: `addr…${address.slice(-4)}` }))]
   const held = account && balance(account.utxos, USDCX[status.network])
   const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
+  // USDCx that someone sent to the phone wallet's address on Cardano.
+  const waiting = !!wallet.phrase && !!account?.cardano && balance(account.cardano, USDCX[status.network]) > 0n
   const safe = !wallet.phrase || backedUp || isBackedUp(wallet.address)
 
   const keep = (list: PaymentRequest[]) => {
@@ -253,9 +256,14 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             </button>
             {linkProblem && <p className="message bad">{linkProblem}</p>}
             {till && <p className="to">To {nameOf(till.to)}</p>}
-            {!till && !safe && !!held && !unpaid[0] && (
+            {!till && !safe && !!held && !unpaid[0] && !waiting && (
               <button type="button" className="open" onClick={() => show('wallet')}>
                 Back up your wallet
+              </button>
+            )}
+            {!till && waiting && !unpaid[0] && (
+              <button type="button" className="open" onClick={() => show('wallet')}>
+                Add {formatAmount(balance(account.cardano!, USDCX[status.network]))} from Cardano
               </button>
             )}
             {!till && unpaid[0] && (
@@ -330,16 +338,15 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
         <p className="ada">{account && `${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments`}</p>
         {wallet.phrase && (
           <>
-            <p className="ada">To add money, press Request and have someone pay it from HydraX. To move money out, pay any Cardano address. USDCx sent straight to your address on Cardano won’t show here yet, only in a Cardano wallet opened with your recovery phrase.</p>
             <details className="move" key={wallet.address} open={!safe}>
               <summary>{safe ? 'Recovery phrase' : 'Back up your wallet'}</summary>
               <Backup wallet={wallet} saved={safe} done={() => setBackedUp(true)} />
             </details>
           </>
         )}
-        {account && !wallet.phrase && (
-          <details className="move">
-            <summary>Add or withdraw</summary>
+        {account && (
+          <details className="move" open={waiting || !!account.deposits.length}>
+            <summary>{waiting ? `${formatAmount(balance(account.cardano!, USDCX[status.network]))} USDCx to add from Cardano` : 'Add or withdraw'}</summary>
             <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
           </details>
         )}
@@ -371,6 +378,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           <details className="move">
             <summary>Try the wallet on this phone</summary>
             <PhoneWallet
+              head={head}
               network={status.network}
               open={(w) => {
                 addPhone(w)
@@ -435,7 +443,7 @@ function History({ activity, nameOf }: { activity: Activity[] | undefined; nameO
   )
 }
 
-function Welcome({ status, problem, request, till, choose, practise }: { status: Status | null; problem?: string; request: PaymentRequest | null; till: TillLink | null; choose: (w: Wallet) => void; practise?: () => void }) {
+function Welcome({ head, status, problem, request, till, choose, practise }: { head: Head; status: Status | null; problem?: string; request: PaymentRequest | null; till: TillLink | null; choose: (w: Wallet) => void; practise?: () => void }) {
   const [failed, setFailed] = useState<string | null>(null)
   const [wallets, setWallets] = useState(installedWallets)
   // Wallet extensions can take a moment to appear.
@@ -458,7 +466,7 @@ function Welcome({ status, problem, request, till, choose, practise }: { status:
       <p>{request ? request.note || 'Someone sent you a payment request.' : till ? 'Open your wallet to see the bill.' : 'Pay, split bills and get paid with no payment fee.'}</p>
       <section>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
-        {phone && <PhoneWallet network={status?.network} open={choose} />}
+        {phone && <PhoneWallet head={head} network={status?.network} open={choose} />}
         {(!phone || wallets.length > 0) && <h3>{phone ? 'Or connect a Cardano wallet' : 'Connect your Cardano wallet'}</h3>}
         <div className="wallets">
           {wallets.map((w) => (

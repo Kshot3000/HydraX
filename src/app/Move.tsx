@@ -9,6 +9,9 @@ import type { Account } from './useHead'
 import { Field, Message, type Say, useAction } from './ui'
 import type { Wallet } from './wallets'
 
+/** Below this much ada, bring all of it, because the rest would be too little to be worth leaving behind. */
+const SMALL_ADA = 8_000_000n
+
 interface Props {
   head: Head
   status: Status
@@ -26,13 +29,19 @@ const STAGES: Record<PendingDeposit['stage'], string> = {
 
 export function Move({ head, status, wallet, account, done }: Props) {
   const [way, setWay] = useState<'in' | 'out'>('in')
-  const [amount, setAmount] = useState('')
-  const [ada, setAda] = useState('5')
+  const [typed, setAmount] = useState<string | null>(null)
+  const [typedAda, setAda] = useState<string | null>(null)
   const [message, say] = useState<Parameters<Say>[0]>(null)
   const { busy, run } = useAction(say)
   const rules = rulesFor(status)
   const practice = status.mode === 'practice'
   const available = way === 'in' ? account.cardano && balance(account.cardano, rules.token) : balance(account.utxos, rules.token)
+
+  // Money that reached the phone wallet on Cardano only has one place to go, so offer all of it.
+  const onCardano = way === 'in' && wallet.phrase ? account.cardano : null
+  const heldAda = onCardano ? balance(onCardano, 'lovelace') : 0n
+  const amount = typed ?? (onCardano && available ? formatAmount(available, 0) : '')
+  const ada = typedAda ?? (heldAda > 0n && heldAda < SMALL_ADA ? formatAmount(heldAda, 0) : '5')
 
   const deposit = () =>
     run('Preparing', async (progress) => {
@@ -44,7 +53,8 @@ export function Move({ head, status, wallet, account, done }: Props) {
       const signed = addSignatures(draft, await wallet.sign(draft))
       progress('Sending to Cardano')
       await head.submitDeposit(signed)
-      setAmount('')
+      setAmount(null)
+      setAda(null)
       done()
       return 'Your deposit is on its way. Follow it below.'
     })
@@ -52,7 +62,7 @@ export function Move({ head, status, wallet, account, done }: Props) {
   const withdraw = () =>
     run('Preparing', async (progress) => {
       await leaveHead(head, wallet, buildSplit(account.utxos, parseAmount(amount), wallet.address, rules), wallet.address, progress)
-      setAmount('')
+      setAmount(null)
       done()
       return 'Your withdrawal is on its way to your Cardano wallet.'
     })
@@ -74,23 +84,25 @@ export function Move({ head, status, wallet, account, done }: Props) {
       </div>
       <Field
         id="move-amount"
-        label={way === 'in' ? 'From your Cardano wallet' : 'To your Cardano wallet'}
+        label={wallet.phrase ? (way === 'in' ? 'From your address on Cardano' : 'To your address on Cardano') : way === 'in' ? 'From your Cardano wallet' : 'To your Cardano wallet'}
         inputMode="decimal"
         placeholder="0.00"
         suffix="USDCx"
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
-        hint={available === null ? 'Unlock your wallet to see what it holds' : `${formatAmount(available)} available`}
+        hint={available === null ? (wallet.phrase ? 'Can’t be looked up right now' : 'Unlock your wallet to see what it holds') : `${formatAmount(available)} available`}
         required
       />
       {way === 'in' && (
         <Field id="move-ada" label="Ada to bring along" inputMode="decimal" suffix="ada" value={ada} onChange={(e) => setAda(e.target.value)} hint="Each payment to someone new needs about 1.2 ada. What you don’t use stays yours." required />
       )}
+      {wallet.phrase && way === 'in' && available === 0n && <small>Send USDCx and about 5 ada to your address below from any Cardano wallet, and it shows up here. Or press Request and have someone pay you in HydraX.</small>}
+      {wallet.phrase && way === 'out' && <small>To send money to another Cardano wallet, use Pay.</small>}
       <Message message={message} />
       <button className="main" disabled={!!busy || !status.ready}>
         {busy ?? (way === 'in' ? 'Add money' : 'Withdraw')}
       </button>
-      {!practice && <small>{way === 'in' ? 'With Hydra’s standard settings a deposit takes a little over an hour. After that, payments are instant.' : 'A withdrawal settles on Cardano, usually within minutes. If you withdraw part of your balance, your wallet asks twice.'}</small>}
+      {!practice && <small>{way === 'in' ? 'With Hydra’s standard settings a deposit takes a little over an hour. After that, payments are instant.' : `A withdrawal settles on Cardano, usually within minutes.${wallet.phrase ? '' : ' If you withdraw part of your balance, your wallet asks twice.'}`}</small>}
       {account.deposits.length > 0 && (
         <ul className="pending">
           {account.deposits.map((d) => (

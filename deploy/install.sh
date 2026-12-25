@@ -48,7 +48,8 @@ main() {
     echo
     url=${url%/} && url=${url%/api/v0}
     [[ $url == https://* ]] || fail 'The web address should start with https://'
-    (umask 077 && printf %s "$key" >keys/cardano-service.key)
+    # HydraX reads this without being root. The folder keeps everyone else on the server out.
+    printf %s "$key" >keys/cardano-service.key && chmod 644 keys/cardano-service.key
   else
     url=$(sed -n 's/^CARDANO_SERVICE=//p' .env)
   fi

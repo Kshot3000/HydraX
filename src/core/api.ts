@@ -27,6 +27,8 @@ export interface PendingDeposit {
 export interface Head {
   status(): Promise<Status>
   utxos(addresses: string[]): Promise<Utxo[]>
+  /** What an address holds on Cardano itself, for wallets that can't tell. */
+  onCardano(address: string): Promise<Utxo[]>
   activity(addresses: string[]): Promise<Activity[]>
   deposits(addresses: string[]): Promise<PendingDeposit[]>
   /** Resolves with false when the payment was accepted but isn't confirmed yet. */

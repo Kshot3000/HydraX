@@ -77,6 +77,9 @@ export class PracticeHead implements Head {
   async utxos(addresses: string[]) {
     return pick(this.head, addresses)
   }
+  async onCardano(address: string) {
+    return this.cardanoUtxos([address])
+  }
   async activity(addresses: string[]) {
     return this.history.view(addresses, this.token)
   }

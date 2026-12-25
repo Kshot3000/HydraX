@@ -24,6 +24,7 @@ export const liveHead: Head = {
     return { ...s, coinsPerByte: BigInt(s.coinsPerByte) } as Status
   },
   utxos: async (a) => ((await call('/utxos' + query(a))) as Utxo[]).map(readOut),
+  onCardano: async (a) => ((await call('/cardano' + query([a]))) as Utxo[]).map(readOut),
   activity: async (a) => ((await call('/activity' + query(a))) as Activity[]).map((x) => ({ ...x, amount: BigInt(x.amount), lovelace: BigInt(x.lovelace) })),
   deposits: async (a) => ((await call('/deposits' + query(a))) as PendingDeposit[]).map((x) => ({ ...x, amount: BigInt(x.amount) })),
   pay: async (cborHex) => (await call('/pay', { cborHex })).confirmed,

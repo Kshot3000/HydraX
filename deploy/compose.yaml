@@ -31,6 +31,9 @@ services:
       CARDANO_NETWORK: preprod
       HOST: 0.0.0.0
       BEHIND_PROXY: 'yes'
+      CARDANO_SERVICE: ${CARDANO_SERVICE:?Run install.sh first}
+      CARDANO_SERVICE_KEY_FILE: /service.key
+    volumes: ['./keys/cardano-service.key:/service.key:ro']
 
   # Opens the head once, as soon as the node's wallet has test ada.
   opener:

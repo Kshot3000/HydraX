@@ -6,6 +6,7 @@ import { type Network, USDCX, checkAddress } from '../src/core/network'
 import { decodeTx } from '../src/core/tx'
 import { type Bill, readBill, tillId } from '../src/core/till'
 import { type Utxo, amountOf } from '../src/core/value'
+import { CardanoLookup } from './cardano'
 import { HydraError, HydraNode } from './hydra'
 import { HeadMirror } from './mirror'
 
@@ -21,6 +22,8 @@ export interface Config {
   confirmTimeoutMs?: number
   /** Whether a reverse proxy adds the visitor's address. Without one, visitors could make up their own. */
   behindProxy?: boolean
+  /** A service with the Blockfrost API, to see what phone wallets hold on Cardano. */
+  cardano?: { url: string; key: string }
 }
 
 class BadRequest extends Error {}
@@ -39,6 +42,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
   const drafts = new Map<string, number>()
   const tills = new Map<string, { bill: Bill; until: number }>()
   const limits = new RateLimits()
+  const cardano = config.cardano && new CardanoLookup(config.cardano.url, config.cardano.key)
   let coinsPerByte: bigint | undefined
   let utxos: Promise<Utxo[]> | undefined
 
@@ -113,6 +117,13 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         const mine = new Set(addressesOf(url))
         return (await currentUtxos()).filter((u) => mine.has(u.address))
       }
+      case 'GET /cardano': {
+        limits.use(`lookup ${who}`, 60)
+        if (!cardano) throw new BadRequest('This server can’t look up Cardano wallets')
+        const [address, ...more] = addressesOf(url)
+        if (more.length) throw new BadRequest('Give one address')
+        return cardano.utxos(address!)
+      }
       case 'GET /activity':
         return mirror.history.view(addressesOf(url), token)
       case 'GET /deposits':
@@ -164,6 +175,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         // Only relay deposits drafted here, not any Cardano transaction.
         if ((drafts.get(decodeTx(hex).txId) ?? 0) < Date.now()) throw new BadRequest('This deposit has expired. Start it again.')
         await node.submitToCardano(hex)
+        cardano?.forget()
         return {}
       }
       case 'POST /deposit/recover': {

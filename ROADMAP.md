@@ -6,17 +6,16 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (Demeter's Blockfrost API works; Blockfrost itself closes for preprod on 30 December 2026 and mainnet on 31 January 2027), so that USDCx sent to the phone wallet's address shows up and can be added.
-2. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
-3. **Split by item or by unequal shares,** and reminders for people who haven't paid.
-4. **Send to several Cardano wallets at once.**
-5. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
-6. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
-7. **Receipts and export.** A receipt per payment and a CSV of the history.
-8. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
-9. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
-10. **Repeat payments and subscriptions,** approved by the payer within a limit.
-11. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+1. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
+2. **Split by item or by unequal shares,** and reminders for people who haven't paid.
+3. **Send to several Cardano wallets at once.**
+4. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
+5. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
+6. **Receipts and export.** A receipt per payment and a CSV of the history.
+7. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
+8. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
+9. **Repeat payments and subscriptions,** approved by the payer within a limit.
+10. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ### What a phone tap can't do
 
@@ -39,6 +38,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- The phone wallet sees USDCx sent to its address on Cardano and adds it to HydraX. Tested against a stand-in for Demeter's API.
 - One command sets up a whole server on preprod: Hydra node, HydraX, HTTPS, automatic restarts and backups
 - Tap to pay at a till: one NFC sticker or printed code always leads to the shop's current bill. Chrome on Android writes and locks the stickers. Tested with two browsers and simulated NFC, not with a real sticker yet.
 - A HydraX wallet on the phone: opened with a passkey, restored from a recovery phrase that other Cardano wallets understand, and usable in practice mode.

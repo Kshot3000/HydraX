@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react'
+import type { Head } from '../core/api'
 import type { Network } from '../core/network'
 import { createPhoneWallet, openPhoneWallet, restorePhoneWallet, usedBefore } from './phoneWallet'
 import { markBackedUp } from './saved'
@@ -6,13 +7,13 @@ import { Message, type Say, useAction } from './ui'
 import type { Wallet } from './wallets'
 
 /** Create, open or restore the wallet that lives on this phone. */
-export function PhoneWallet({ network, open }: { network: Network | undefined; open: (w: Wallet) => void }) {
+export function PhoneWallet({ head, network, open }: { head: Head; network: Network | undefined; open: (w: Wallet) => void }) {
   const [restoring, setRestoring] = useState(false)
   const [phrase, setPhrase] = useState('')
   const [message, say] = useState<Parameters<Say>[0]>(null)
   const { busy, run } = useAction(say)
   const known = usedBefore()
-  const start = (action: (n: Network) => Promise<Wallet>) => void run('Waiting for your phone', async () => open(await action(network!)))
+  const start = (action: (n: Network, h: Head) => Promise<Wallet>) => void run('Waiting for your phone', async () => open(await action(network!, head)))
   const off = !network || !!busy
 
   if (restoring)
@@ -21,7 +22,7 @@ export function PhoneWallet({ network, open }: { network: Network | undefined; o
         className="phone"
         onSubmit={(e: FormEvent) => {
           e.preventDefault()
-          start((n) => restorePhoneWallet(phrase, n))
+          start((n, h) => restorePhoneWallet(phrase, n, h))
         }}
       >
         <div className="field">
@@ -41,12 +42,12 @@ export function PhoneWallet({ network, open }: { network: Network | undefined; o
   return (
     <div className="phone">
       <Message message={message} />
-      <button type="button" className="main" disabled={off} onClick={() => start(known ? openPhoneWallet : createPhoneWallet)}>
+      <button type="button" className="main" disabled={off} onClick={() => start((n, h) => (known ? openPhoneWallet(n, h) : createPhoneWallet(n, h)))}>
         {busy ?? (known ? 'Open my wallet' : 'Create my wallet')}
       </button>
       <small>{known ? 'Opens with your face, fingerprint or screen lock.' : 'Takes a few seconds. It opens with your face, fingerprint or screen lock.'}</small>
       <p className="links">
-        <button type="button" className="quiet" disabled={off} onClick={() => start((n) => openPhoneWallet(n, true))}>
+        <button type="button" className="quiet" disabled={off} onClick={() => start((n, h) => openPhoneWallet(n, h, true))}>
           {known ? 'Open another' : 'I already have one'}
         </button>
         {known && (
