@@ -152,3 +152,10 @@ summary::after { content: ''; margin-left: auto; width: 9px; height: 9px; border
   aside .top .round, .home .purse { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .done path, .at-paid main { animation: none; } }
+
+.phone { display: grid; gap: 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--round); background: var(--well); color: inherit; font: inherit; resize: vertical; }
+.words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; counter-reset: word; }
+.words li { counter-increment: word; padding: 9px 10px; border-radius: 10px; background: var(--well); font-weight: 600; }
+.words li::before { content: counter(word); display: block; font-size: 12px; font-weight: 400; color: var(--soft); }

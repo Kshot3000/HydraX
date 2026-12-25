@@ -8,13 +8,17 @@ import { formatAmount } from '../core/value'
 import { Ask, Done, payersOf } from './Ask'
 import { Home, readAmount } from './Home'
 import { Move } from './Move'
+import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send } from './Send'
 import { liveHead } from './liveHead'
+import { canHavePhoneWallet } from './phoneWallet'
 import { type PaymentRequest, newRequest, readRequest, shareOf, showNote } from './paymentLink'
-import { type Contact, type Requests, saveContacts, saveRequests, savedContacts, savedRequests } from './saved'
+import { type Contact, type Requests, isBackedUp, saveContacts, saveRequests, savedContacts, savedRequests } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
+
+const LOCK_AFTER = 5 * 60_000
 
 export function App() {
   const [practice, setPractice] = useState(__PRACTICE__ || new URLSearchParams(location.search).has('practice'))
@@ -22,17 +26,35 @@ export function App() {
 }
 
 function Practice({ leave }: { leave: (() => void) | null }) {
-  const { head, people, friends } = useMemo(() => {
+  const { head, people: made, friends } = useMemo(() => {
     const head = new PracticeHead()
     // Sam has a Cardano wallet but has never used HydraX.
     return { head, people: practicePeople(head), friends: [practiceWallet('Sam', head)] }
   }, [])
-  const [wallet, setWallet] = useState(people[0]!)
-  return <Shell head={head} wallet={wallet} people={people} friends={friends} choose={setWallet} leave={leave} />
+  const [phone, setPhone] = useState<Wallet | null>(null)
+  const people = phone ? [...made, phone] : made
+  const [wallet, setWallet] = useState(made[0]!)
+  const addPhone = (w: Wallet) => {
+    if (!head.has(w.address)) head.give(w.address, 'head', { lovelace: 6_000_000n, [USDCX.preprod]: 50_000_000n })
+    setPhone(w)
+    setWallet(w)
+  }
+  return <Shell head={head} wallet={wallet} people={people} friends={friends} choose={setWallet} leave={leave} addPhone={canHavePhoneWallet() ? addPhone : undefined} />
 }
 
 function Live({ practise }: { practise: () => void }) {
   const [wallet, setWallet] = useState<Wallet | null>(null)
+  // A phone wallet left in the background locks itself.
+  useEffect(() => {
+    if (!wallet?.phrase) return
+    let left = Date.now()
+    const check = () => {
+      if (document.hidden) left = Date.now()
+      else if (Date.now() - left > LOCK_AFTER) setWallet(null)
+    }
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [wallet])
   return <Shell head={liveHead} wallet={wallet} people={[]} choose={setWallet} leave={wallet && (() => setWallet(null))} practise={practise} />
 }
 
@@ -45,13 +67,15 @@ interface ShellProps {
   choose: (w: Wallet) => void
   leave: (() => void) | null
   practise?: () => void
+  /** Practice mode: use the real wallet on this phone, with play money. */
+  addPhone?: (w: Wallet) => void
 }
 
 type View = 'home' | 'send' | 'ask' | 'wallet' | 'paid'
 const MAX_RECENT = 8
 const MAX_OPEN_REQUESTS = 20
 
-function Shell({ head, wallet, people, friends = [], choose, leave, practise }: ShellProps) {
+function Shell({ head, wallet, people, friends = [], choose, leave, practise, addPhone }: ShellProps) {
   const { status, account, error, refresh } = useHead(head, wallet)
   const practice = people.length > 0
   const [view, setView] = useState<View>('home')
@@ -62,6 +86,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
   const [requests, setRequests] = useState<Requests>(practice ? {} : savedRequests)
   const [asking, setAsking] = useState<{ ref: string; total: bigint | null } | null>(null)
   const [contacts, setContacts] = useState<Contact[]>(practice ? [] : savedContacts)
+  const [backedUp, setBackedUp] = useState(false)
   const pushed = useRef(false)
   const network = status?.network
 
@@ -139,7 +164,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
         >
           {people.map((p) => (
             <option key={p.address} value={p.address}>
-              {p.name === 'You' ? 'You (Alex)' : `As ${p.name}`}
+              {p.name === 'You' ? 'You (Alex)' : p.phrase ? p.name : `As ${p.name}`}
             </option>
           ))}
         </select>
@@ -163,6 +188,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
   const held = account && balance(account.utxos, USDCX[status.network])
   const mine = requests[wallet.address] ?? []
   const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
+  const safe = !wallet.phrase || backedUp || isBackedUp(wallet.address)
   const shown = asking && mine.find((r) => r.ref === asking.ref)
 
   const keep = (list: PaymentRequest[]) => {
@@ -190,6 +216,11 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
               <b>{held === null ? '…' : formatAmount(held)}</b>
             </button>
             {linkProblem && <p className="message bad">{linkProblem}</p>}
+            {!safe && !!held && !unpaid[0] && (
+              <button type="button" className="open" onClick={() => show('wallet')}>
+                Back up your wallet
+              </button>
+            )}
             {unpaid[0] && (
               <button type="button" className="open" onClick={() => (setAsking({ ref: unpaid[0]!.ref, total: null }), show('ask'))}>
                 {unpaid[0].note || 'Your request'}: {payersOf(unpaid[0], account?.activity ?? []).length} of {unpaid[0].people} paid
@@ -257,7 +288,16 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
           {held === null ? '…' : formatAmount(held)} <span>USDCx</span>
         </p>
         <p className="ada">{account && `${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments`}</p>
-        {account && (
+        {wallet.phrase && (
+          <>
+            <p className="ada">To add money, press Request and have someone pay it from HydraX. To move money out, pay any Cardano address. USDCx sent straight to your address on Cardano won’t show here yet, only in a Cardano wallet opened with your recovery phrase.</p>
+            <details className="move" key={wallet.address} open={!safe}>
+              <summary>{safe ? 'Recovery phrase' : 'Back up your wallet'}</summary>
+              <Backup wallet={wallet} saved={safe} done={() => setBackedUp(true)} />
+            </details>
+          </>
+        )}
+        {account && !wallet.phrase && (
           <details className="move">
             <summary>Add or withdraw</summary>
             <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
@@ -268,11 +308,23 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise }: 
           <span title={wallet.address}>{shorten(wallet.address)}</span>
           <Copy text={wallet.address}>Copy address</Copy>
           {leave && (
-            <button type="button" className="quiet" onClick={leave}>
-              {practice ? 'Leave practice' : 'Disconnect'}
+            <button type="button" className="quiet" onClick={() => (home(), leave())}>
+              {practice ? 'Leave practice' : wallet.phrase ? 'Lock' : 'Disconnect'}
             </button>
           )}
         </p>
+        {addPhone && !people.some((p) => p.phrase) && (
+          <details className="move">
+            <summary>Try the wallet on this phone</summary>
+            <PhoneWallet
+              network={status.network}
+              open={(w) => {
+                addPhone(w)
+                home()
+              }}
+            />
+          </details>
+        )}
         <Safety practice={practice} parties={status.parties} />
       </aside>
     </div>
@@ -337,6 +389,7 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
     const t = setTimeout(() => setWallets(installedWallets()), 800)
     return () => clearTimeout(t)
   }, [])
+  const phone = canHavePhoneWallet()
   const connect = async (w: (typeof wallets)[number]) => {
     setFailed(null)
     try {
@@ -350,8 +403,9 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
       <h2>{request ? `Pay ${formatAmount(request.amount)} USDCx` : 'Pay anyone in USDCx, right away'}</h2>
       <p>{request ? request.note || 'Someone sent you a payment request.' : 'Pay, split bills and get paid with no payment fee.'}</p>
       <section>
-        <h3>Connect your Cardano wallet</h3>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
+        {phone && <PhoneWallet network={status?.network} open={choose} />}
+        {(!phone || wallets.length > 0) && <h3>{phone ? 'Or connect a Cardano wallet' : 'Connect your Cardano wallet'}</h3>}
         <div className="wallets">
           {wallets.map((w) => (
             <button type="button" key={w.id} disabled={!status} onClick={() => void connect(w)}>
@@ -360,9 +414,9 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
             </button>
           ))}
         </div>
-        {!wallets.length && <p>No Cardano wallet was found in this browser. Install one, such as Lace or Eternl, and reload.</p>}
+        {!phone && !wallets.length && <p>No Cardano wallet was found in this browser. Install one, such as Lace or Eternl, and reload.</p>}
         {practise && (
-          <button type="button" className="main" onClick={practise}>
+          <button type="button" className="main plain" onClick={practise}>
             Try it with play money
           </button>
         )}

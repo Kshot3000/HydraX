@@ -16,6 +16,8 @@ export interface Wallet {
   sign(txHex: string): Promise<string>
   /** What the wallet holds on Cardano itself, outside the head. */
   cardanoUtxos(): Promise<Utxo[]>
+  /** The recovery phrase. Only the wallet on this phone has one to show. */
+  phrase?(): Promise<string>
 }
 
 interface Cip30Api {

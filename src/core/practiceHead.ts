@@ -55,6 +55,10 @@ export class PracticeHead implements Head {
   private nextRef = () => `${(++this.counter).toString(16).padStart(64, '0')}#0`
 
   /** Hands out play money. */
+  has(address: string): boolean {
+    return [...this.head.values()].some((o) => o.address === address)
+  }
+
   give(address: string, place: 'head' | 'cardano', value: Value) {
     const ref = this.nextRef()
     ;(place === 'head' ? this.head : this.cardano).set(ref, { address, value })

@@ -2,14 +2,14 @@ import { toJson } from '../core/api'
 import type { PaymentRequest } from './paymentLink'
 
 // Conveniences kept in this browser. Everything still works when storage is refused, as in private windows.
-function read<T>(key: string, empty: T): T {
+export function read<T>(key: string, empty: T): T {
   try {
     return (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? empty
   } catch {
     return empty
   }
 }
-function write(key: string, value: unknown) {
+export function write(key: string, value: unknown) {
   try {
     localStorage.setItem(key, toJson(value))
   } catch {}
@@ -21,6 +21,10 @@ export interface Contact {
 }
 export const savedContacts = () => read<Contact[]>('hydrax-contacts', [])
 export const saveContacts = (c: Contact[]) => write('hydrax-contacts', c)
+
+const BACKED_UP = 'hydrax-backed-up'
+export const isBackedUp = (address: string) => read<string[]>(BACKED_UP, []).includes(address)
+export const markBackedUp = (address: string) => write(BACKED_UP, [...new Set([...read<string[]>(BACKED_UP, []), address])])
 
 /** Open requests, newest first, by the address they pay. */
 export type Requests = Record<string, PaymentRequest[]>

@@ -6,19 +6,18 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **A HydraX wallet on the phone.** Tapping opens the phone's normal browser, where Cardano wallet extensions don't exist. So HydraX needs its own spending wallet: created in seconds, unlocked with Face ID or a fingerprint through a passkey (WebAuthn PRF: iOS 18.4 or later, and Android with Google Password Manager), backed up with a recovery phrase, and topped up from any Cardano wallet. Tell people to keep only spending money in it. Passkeys belong to one web address, so choose the final address before anyone uses real money.
+1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (Koios, Blockfrost or an own node), so that USDCx sent to the phone wallet's address shows up and can be added.
 2. **Tap to pay at a till.** An NFC sticker holds a fixed link to the till. The shop types an amount, the customer taps and sees the bill. Works on iPhone XS and later (tap the notification that appears) and on Android phones with NFC. Chrome on Android can also write the stickers from inside HydraX.
 3. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
-4. **Look and feel.** Restyle the app and the website together, once Kshot has picked a direction. The website thread leads this.
-5. **Split by item or by unequal shares,** and reminders for people who haven't paid.
-6. **Send to several Cardano wallets at once.**
-7. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
-8. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
-9. **Receipts and export.** A receipt per payment and a CSV of the history.
-10. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
-11. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
-12. **Repeat payments and subscriptions,** approved by the payer within a limit.
-13. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+4. **Split by item or by unequal shares,** and reminders for people who haven't paid.
+5. **Send to several Cardano wallets at once.**
+6. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
+7. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
+8. **Receipts and export.** A receipt per payment and a CSV of the history.
+9. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
+10. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
+11. **Repeat payments and subscriptions,** approved by the payer within a limit.
+12. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ### What a phone tap can't do
 
@@ -29,7 +28,8 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 ## Needs a decision or access from the owner
 
 - A preprod Hydra head: who runs the nodes, and where.
-- Hosting for the website and server, and its final web address (passkeys depend on it).
+- Hosting for the server, which GitHub Pages can't run. The final web address is hydrax.kshot.tech, and passkeys are tied to it.
+- The phone wallet tried on a real iPhone and a real Android phone. So far it has only passed in Chrome with a simulated passkey.
 - Preprod test with real wallets (Lace, Eternl and others). Some wallets may refuse to sign for money they can't see on Cardano.
 - Before mainnet: a security review, several independent operators, and legal advice on running a payment service.
 
@@ -39,6 +39,8 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- A HydraX wallet on the phone: opened with a passkey, restored from a recovery phrase that other Cardano wallets understand, and usable in practice mode.
+- One black look for the website and the app
 - App rebuilt for phones: amount first, then person, then one confirm. People can be saved by name.
 - Send to any Cardano wallet, for people who don’t use HydraX
 - Split a bill with one link that shows who has paid
