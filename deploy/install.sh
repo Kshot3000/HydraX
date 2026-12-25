@@ -6,7 +6,7 @@ set -euo pipefail
 fail() { echo "✗ $1" >&2 && exit 1; }
 
 main() {
-  local domain=${1:-app.hydrax.kshot.tech} home=/opt/hydrax url key
+  local domain=${1:-app.hydrax.kshot.tech} home=/opt/hydrax demeter=https://cardano-preprod.blockfrost-m1.dmtr.host url key
   [[ $EUID == 0 ]] || fail 'Run this as root, for example with sudo.'
   [[ $domain =~ ^[a-z0-9.-]+\.[a-z]+$ ]] || fail "“$domain” is not a web address like app.example.com."
   [[ $(uname -m) == x86_64 ]] || fail 'This needs an Intel or AMD (x86-64) server, not ARM.'
@@ -31,7 +31,8 @@ main() {
   if [[ ! -s .env || ! -s keys/cardano-service.key ]]; then
     echo
     echo 'In Demeter, open the Blockfrost port for preprod. It shows a web address and a key.'
-    read -rp 'Web address: ' url </dev/tty
+    read -rp "Web address (press Enter for $demeter): " url </dev/tty
+    url=${url:-$demeter}
     read -rsp 'Key (stays hidden while you paste it): ' key </dev/tty
     echo
     url=${url%/} && url=${url%/api/v0}
