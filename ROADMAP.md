@@ -6,7 +6,7 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (Koios, Blockfrost or an own node), so that USDCx sent to the phone wallet's address shows up and can be added.
+1. **Top up the phone wallet from Cardano.** The phone wallet only sees money inside HydraX today, because a browser without a wallet extension has no view of Cardano. The server needs a Cardano lookup (our own cardano-node; Blockfrost closes its preprod service on 30 December 2026 and mainnet on 31 January 2027), so that USDCx sent to the phone wallet's address shows up and can be added.
 2. **Install on the home screen** (web app manifest, offline shell), so that it opens like an app.
 3. **Split by item or by unequal shares,** and reminders for people who haven't paid.
 4. **Send to several Cardano wallets at once.**
