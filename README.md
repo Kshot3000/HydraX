@@ -60,6 +60,10 @@ Facts worth knowing before you rely on it:
 
 USDCx token ids come from [Circle's list](https://developers.circle.com/xreserve/references/supported-blockchains-and-domains).
 
+## Host the website
+
+Every push to `main` builds the website and practice mode and publishes them on GitHub Pages, once **Settings > Pages > Source** is “GitHub Actions”. GitHub Pages only serves files, so the live app also needs `npm start` running on a server of its own, next to a Hydra node and behind HTTPS.
+
 ## Develop
 
 ```shell

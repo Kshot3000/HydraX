@@ -1,0 +1,48 @@
+name: Website
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: website
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.pages.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - id: pages
+        name: Read the Pages settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '"source=\(.build_type)\nurl=\(.html_url)"' | tee -a "$GITHUB_OUTPUT"
+      - run: npm ci
+      # Pages has no HydraX server, so the buttons lead to practice mode.
+      - run: npm run build
+        env:
+          VITE_APP_URL: app.html?practice
+          VITE_SITE_URL: ${{ steps.pages.outputs.url }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  publish:
+    needs: build
+    # Until Settings > Pages > Source is "GitHub Actions", GitHub publishes the source files itself.
+    if: needs.build.outputs.source == 'workflow'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
