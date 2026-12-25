@@ -16,7 +16,6 @@ export default defineConfig(({ mode }) => {
     define: { __PRACTICE__: JSON.stringify(practice) },
     build: {
       outDir: single ? `dist-${mode}` : 'dist',
-      chunkSizeWarningLimit: 800, // three.js, which loads after the page
       rollupOptions: { input: practice ? 'app.html' : single ? 'index.html' : ['index.html', 'app.html'] },
     },
     server: { proxy: { '/api': 'http://127.0.0.1:8787' } },

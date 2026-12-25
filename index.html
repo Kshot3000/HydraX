@@ -3,171 +3,100 @@
   <head>
     <meta charset="utf-8" />
     <title>HydraX</title>
-    <meta name="claude:search" content="Public website for HydraX, an open source app for paying with USDCx on Cardano through Hydra. Opens on a moving 3D hydra built from coins, then lets visitors send a play-money payment, split a bill, follow money through a Hydra head and test who could take it. Landing page, crypto payments homepage, Layer 2 explainer." />
+    <meta name="claude:search" content="Public website for HydraX, an open source app for paying with USDCx on Cardano through Hydra. Opens on a phone you can pay with, using play money, over a flowing ribbon of colour. Then bill splitting, paying in shops, how a Hydra head works and who could take the money. Landing page, crypto payments homepage." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Pay at the counter, split the bill and send money in USDCx on Cardano. Payments run in a Hydra head, so they are quick and carry no fee. Open source." />
-    <meta name="theme-color" content="#0b3c49" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b3c49'/%3E%3Cpath d='M9 8v16M23 8v16M9 16h14' stroke='%23ffd23f' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%231746ff'/%3E%3Cpath d='M20 31V10M20 31c0-9-9-7.5-9-16M20 31c0-9 9-7.5 9-16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
     <script>
       // Payment links made before the website existed point here. The app is at app.html.
       if (location.hash.startsWith('#pay?')) location.replace('%VITE_APP_URL%' + location.hash)
     </script>
   </head>
-  <body>
+  <body data-look="day">
     <a class="skip" href="#main">Skip to content</a>
     <header>
-      <a class="logo" href="#top">HydraX</a>
+      <a class="logo" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /></svg>HydraX</a>
       <nav aria-label="Sections">
         <a href="#uses">What you can do</a>
         <a href="#how">How it works</a>
         <a href="#safety">Safety</a>
         <a href="#progress">Progress</a>
       </nav>
-      <a class="open" href="%VITE_APP_URL%">Open the app</a>
+      <a class="open" href="%VITE_APP_URL%">Open app</a>
     </header>
-
     <main id="main">
       <section class="hero" id="top">
-        <canvas id="hydra" aria-hidden="true"></canvas>
+        <canvas id="art" aria-hidden="true"></canvas>
         <div class="words">
-          <h1>The quick way to spend your USDCx</h1>
-          <p>Pay at the counter, split the bill, or send money to a friend’s wallet. It’s digital dollars on Cardano, and paying costs no fee.</p>
-          <p class="actions">
-            <a class="button" href="%VITE_PRACTICE_URL%">Try it with play money</a>
-            <a class="text" href="https://github.com/Kshot3000/HydraX">See the code</a>
-          </p>
-          <p class="early">HydraX is an early version for test money. It hasn’t been audited.</p>
+          <h1>Send dollars as easily as a text</h1>
+          <p>Pay in shops, split bills and send USDCx to any Cardano wallet, with no payment fee.</p>
+          <a class="button" href="%VITE_PRACTICE_URL%">Try it with play money</a>
+          <p class="early">Early version for test money. Not audited yet.</p>
         </div>
-      </section>
-
-      <section class="try" id="try">
-        <div class="words">
-          <h2>Go on, pay someone</h2>
-          <p>This is the app’s own payment code, running in your browser with play money. Each payment is a real Cardano transaction: built, signed with a throwaway key, and checked before it counts. Only the Hydra head is simulated.</p>
-          <form id="pay">
-            <fieldset>
-              <legend>Who gets it?</legend>
-              <div class="choice" id="who">
-                <label><input type="radio" name="who" value="1" checked /><span>Maya</span></label>
-                <label><input type="radio" name="who" value="2" /><span>Corner Café</span></label>
-              </div>
-            </fieldset>
-            <label class="amount" for="amount">How much?</label>
-            <div class="sum"><input id="amount" inputmode="decimal" autocomplete="off" value="4.50" /><span>USDCx</span></div>
-            <button class="button dark">Pay</button>
-          </form>
-        </div>
-        <div class="slip" aria-live="polite">
-          <div class="paper" id="receipt">
-            <p id="slip-title">Ready when you are</p>
-            <strong id="slip-amount">0.00 <small>USDCx</small></strong>
-            <dl>
-              <div><dt>To</dt><dd id="slip-to">Nobody yet</dd></div>
-              <div><dt>Payment fee</dt><dd>None</dd></div>
-              <div><dt>Ada that travels with it</dt><dd id="slip-ada">About 1.2</dd></div>
-              <div><dt>Built, signed and checked in</dt><dd id="slip-time">–</dd></div>
-              <div><dt>Transaction</dt><dd id="slip-id">–</dd></div>
-            </dl>
-          </div>
-          <ul id="balances" aria-label="Balances"></ul>
-        </div>
+        <div class="phone"><div id="demo"></div></div>
       </section>
 
       <section class="uses" id="uses">
-        <article class="tap">
+        <article>
           <div class="words">
-            <h2>Tap your phone to pay</h2>
-            <p>Touch your phone to the HydraX sticker by the till. The bill opens, you check it, you pay.</p>
-            <p class="status">Coming next. Today you scan the shop’s QR code instead, and their screen turns to “Paid” by itself.</p>
+            <h2>One link splits the bill</h2>
+            <p>Send it to the table. Everyone pays their share, and you see who’s done.</p>
+            <p class="status live">In practice mode today</p>
           </div>
-          <svg viewBox="0 0 520 430" role="img" aria-label="A phone held near a round HydraX sticker on a shop counter, showing a bill for 4.50 USDCx">
-            <defs>
-              <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f7fffb" /><stop offset="1" stop-color="#cfeae3" /></linearGradient>
-              <linearGradient id="wood" x2="0" y2="1"><stop stop-color="#f1f7f6" /><stop offset="1" stop-color="#d3e9e4" /></linearGradient>
-            </defs>
-            <path d="M70 276h380l70 118H0z" fill="url(#wood)" />
-            <path d="M0 394h520v36H0z" fill="#0b3c49" />
-            <ellipse cx="190" cy="342" rx="104" ry="37" fill="#0b3c49" opacity=".2" />
-            <ellipse cx="184" cy="335" rx="104" ry="37" fill="#c08d00" />
-            <ellipse cx="184" cy="330" rx="104" ry="37" fill="#ffd23f" />
-            <ellipse cx="184" cy="330" rx="88" ry="30" fill="none" stroke="#0b3c49" stroke-width="3" />
-            <text transform="translate(184 340) scale(1 .5)" text-anchor="middle" font-size="42" font-weight="700" letter-spacing="-1" fill="#0b3c49">HydraX</text>
-            <g class="waves" fill="none" stroke="#0b3c49" stroke-width="9" stroke-linecap="round">
-              <path d="M150 272q34-24 68 0" /><path d="M126 244q58-42 116 0" /><path d="M102 216q82-60 164 0" />
-            </g>
-            <g class="phone">
-              <g transform="rotate(20 360 150)">
-                <rect x="286" y="2" width="158" height="300" rx="28" fill="#061f27" />
-                <rect x="280" y="-2" width="158" height="300" rx="28" fill="#123f4a" />
-                <rect x="288" y="6" width="142" height="284" rx="21" fill="url(#glass)" />
-                <rect x="336" y="15" width="46" height="11" rx="5.5" fill="#123f4a" />
-                <text x="359" y="82" text-anchor="middle" font-size="17" font-weight="600" fill="#31666f">Corner Café</text>
-                <text x="359" y="128" text-anchor="middle" font-size="46" font-weight="700" fill="#0b3c49">4.50</text>
-                <text x="359" y="152" text-anchor="middle" font-size="16" font-weight="600" fill="#31666f">USDCx</text>
-                <rect x="304" y="222" width="110" height="44" rx="12" fill="#ffd23f" />
-                <text x="359" y="251" text-anchor="middle" font-size="20" font-weight="700" fill="#0c1f25">Pay</text>
-              </g>
-            </g>
-          </svg>
-        </article>
-
-        <article class="split">
-          <div class="words">
-            <h2>Split the bill</h2>
-            <p>Enter the total and how many of you there are. Everyone pays their share from one link, and you see who has paid.</p>
-            <p class="status live">Works today in practice mode.</p>
-          </div>
-          <div class="bill">
-            <div class="row"><label for="total">Total</label><div class="sum"><input id="total" inputmode="decimal" autocomplete="off" value="86.40" /><span>USDCx</span></div></div>
-            <div class="row"><span id="friends-label">People at the table</span>
-              <div class="step" role="group" aria-labelledby="friends-label"><button type="button" id="fewer" aria-label="One fewer">−</button><output id="friends">5</output><button type="button" id="more" aria-label="One more">+</button></div>
+          <div class="card">
+            <div class="row"><label for="total">Total</label><span class="sum"><input id="total" inputmode="decimal" autocomplete="off" value="86.40" /> USDCx</span></div>
+            <div class="row"><span id="friends-label">People</span>
+              <div class="step" role="group" aria-labelledby="friends-label"><button type="button" id="fewer" aria-label="One fewer">−</button><output id="friends">4</output><button type="button" id="more" aria-label="One more">+</button></div>
             </div>
             <ul id="shares" aria-live="polite"></ul>
           </div>
         </article>
-
-        <article class="send">
+        <article class="flip">
           <div class="words">
-            <h2>Send to any wallet</h2>
-            <p>Pay another HydraX user in moments, or up to 20 of them at once. If your friend only has an ordinary Cardano wallet, send it there: that takes minutes, because it settles on Cardano.</p>
-            <p class="status live">Works today with test money.</p>
+            <h2>Pay at the counter</h2>
+            <p>Scan the shop’s code, check the amount and pay. Their screen turns to “Paid” by itself.</p>
+            <p class="status">Coming next: touch your phone to a HydraX sticker instead of scanning</p>
           </div>
-          <svg id="fan" role="img" aria-label="One payment fanning out to twenty people"></svg>
+          <div class="card till"><p>Corner Café</p><strong>4.50 <small>USDCx</small></strong><div id="code" role="img" aria-label="QR code"></div><small>An example. This code opens HydraX on GitHub.</small></div>
+        </article>
+        <article>
+          <div class="words">
+            <h2>Send it anywhere on Cardano</h2>
+            <p>Friends on HydraX get it right away, up to 20 of them in one payment. Everyone else gets it in their ordinary Cardano wallet.</p>
+            <p class="status live">Works today with test money</p>
+          </div>
+          <div class="card">
+            <ul class="people">
+              <li><i style="--f: #ffd9cf; --t: #7a1d0c">M</i><span>Maya<small>On HydraX</small></span><b>Right away</b></li>
+              <li><i style="--f: #ffe9b0; --t: #6b4700">T</i><span>The whole team<small>20 people on HydraX</small></span><b>Right away</b></li>
+              <li><i style="--f: #d9f3e4; --t: #0d5a39">S</i><span>Sam<small>Any Cardano wallet</small></span><b>Usually minutes</b></li>
+            </ul>
+          </div>
         </article>
       </section>
 
       <section class="how" id="how">
-        <div class="words">
-          <h2>Cardano is the surface. Payments happen just below it.</h2>
-          <p>A Hydra head is a small, fast ledger that a group of operators runs together. Your USDCx goes in once, moves as often as you like, and comes back up when you want it on Cardano.</p>
-        </div>
-        <div class="sea">
-          <svg id="dive" aria-hidden="true"></svg>
-          <span class="mark above">Cardano</span>
-          <span class="mark below">Hydra head</span>
-        </div>
+        <div class="words"><h2>Fast because it doesn’t wait for a block</h2><p>HydraX uses Hydra, Cardano’s own technology for speed. Payments happen in a “head”: a small shared ledger whose operators approve each one on the spot. Cardano steps in when money enters or leaves.</p></div>
         <ol>
-          <li><h3>Add</h3><strong>Just over an hour</strong><p>Move USDCx in from your Cardano wallet. The wait protects everyone from a deposit that Cardano later undoes.</p></li>
-          <li><h3>Pay</h3><strong>Moments</strong><p>Every operator signs off on each payment, with no block to wait for. The fee is zero, however often you pay.</p></li>
-          <li><h3>Withdraw</h3><strong>One Cardano transaction</strong><p>Take out all of it or a part. It lands in your own wallet, and the rest stays ready to spend.</p></li>
+          <li><h3>Add</h3><strong>Just over an hour</strong><p>Bring USDCx in from your Cardano wallet. The wait guards against deposits that Cardano later undoes.</p></li>
+          <li><h3>Pay</h3><strong>Moments</strong><p>Every operator signs off. Pay as often as you like, with no payment fee.</p></li>
+          <li><h3>Withdraw</h3><strong>Usually minutes</strong><p>Take out all or part. It settles on Cardano, in your own wallet.</p></li>
         </ol>
       </section>
 
       <section class="safety" id="safety">
         <div class="words">
-          <h2>Could anyone run off with your money?</h2>
-          <p>Only your wallet can sign your payments. The balance itself is held by the head’s operators, who must all agree on every change. Tap an operator to change how they behave.</p>
-          <fieldset class="choice count">
-            <legend>Operators in the head</legend>
+          <h2>Who could take your money?</h2>
+          <p>Only your wallet can sign your payments. The head’s operators hold the balance together, and all of them must agree to every change. Tap one to change how they behave.</p>
+          <fieldset class="count">
+            <legend>Operators</legend>
             <label><input type="radio" name="count" value="1" /><span>1</span></label>
             <label><input type="radio" name="count" value="3" /><span>3</span></label>
             <label><input type="radio" name="count" value="5" checked /><span>5</span></label>
           </fieldset>
         </div>
-        <div class="table">
-          <div id="operators"></div>
-          <div id="verdict" role="status"></div>
-        </div>
+        <div class="card"><div id="operators"></div><div id="verdict" role="status"></div></div>
         <p class="advice">Keep in HydraX what you’d carry in a wallet, not your savings.</p>
       </section>
 
@@ -235,9 +164,8 @@ npm start</pre>
         </div>
       </section>
     </main>
-
     <footer>
-      <p class="word" aria-hidden="true">HydraX</p>
+      <a class="logo" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /></svg>HydraX</a>
       <nav aria-label="More">
         <a href="%VITE_APP_URL%">Open the app</a>
         <a href="%VITE_PRACTICE_URL%">Practice mode</a>

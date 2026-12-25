@@ -19,28 +19,12 @@ export function verdict(moods: Mood[]): { kind: 'safe' | 'stuck' | 'lost'; title
   return { kind: 'safe', title: 'Your money is safe', text: moods.length === 1 ? 'For now. But a head with one operator depends on that operator staying honest.' : 'Payments go through, and every change is approved by all of them.' }
 }
 
-// Each operator is one of the hydra's heads: a neck of stacked coins.
-function face(mood: Mood, i: number) {
-  const skin = mood === 'honest' ? ['#0b3c49', '#1f7f86'] : mood === 'cheating' ? ['#8f2217', '#d4553f'] : ['#5b8f92', '#94bdbb']
-  const droop = mood === 'offline'
-  const lean = i % 2 ? 1 : -1
-  let coins = ''
-  for (let k = 0; k < 15; k++) {
-    const t = k / 14
-    const x = 60 + lean * Math.sin(t * Math.PI) * 13
-    const y = 206 - t * (droop ? 92 : 128)
-    coins += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(29 - t * 9).toFixed(1)}" ry="8" fill="${skin[k % 2]}"/>`
-  }
-  const y = droop ? 96 : 58
-  const eye = droop
-    ? `<path d="M36 ${y}h14M70 ${y}h14" stroke="#0b3c49" stroke-width="5" stroke-linecap="round"/>`
-    : `<circle cx="43" cy="${y}" r="8" fill="#ffd23f"/><circle cx="77" cy="${y}" r="8" fill="#ffd23f"/><path d="M43 ${y - 6}v12M77 ${y - 6}v12" stroke="#072a33" stroke-width="4" stroke-linecap="round"/>${mood === 'cheating' ? `<path d="m30 ${y - 17} 22 9M90 ${y - 17}l-22 9" stroke="#4d0f08" stroke-width="6" stroke-linecap="round"/>` : ''}`
-  return `<svg viewBox="0 0 120 214" aria-hidden="true">${coins}
-    <path d="M30 ${y - 14}q-16-12-14-34 12 16 28 20zM90 ${y - 14}q16-12 14-34-12 16-28 20z" fill="${skin[0]}"/>
-    <path d="M60 ${y - 34}c30 0 43 16 42 38-1 26-20 48-42 48s-41-22-42-48c-1-22 12-38 42-38z" fill="${skin[0]}"/>
-    <path d="M60 ${y - 34}c30 0 43 16 42 38-9-14-24-20-42-20s-33 6-42 20c-1-22 12-38 42-38z" fill="${skin[1]}"/>
-    ${eye}<path d="M52 ${y + 30}v5M68 ${y + 30}v5" stroke="${skin[1]}" stroke-width="5" stroke-linecap="round"/></svg>`
+const BADGE: Record<Mood, [string, string]> = {
+  honest: ['var(--good)', '<path d="m19 29 7 7 12-14"/>'],
+  cheating: ['var(--bad)', '<path d="m21 21 14 14M35 21 21 35"/>'],
+  offline: ['#8a93a8', '<path d="M20 28h16"/>'],
 }
+const face = (mood: Mood) => `<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="${BADGE[mood][0]}"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${BADGE[mood][1]}</g></svg>`
 
 export function startSafety() {
   let moods: Mood[] = ['honest', 'cheating', 'cheating', 'cheating', 'cheating']
@@ -53,7 +37,7 @@ export function startSafety() {
     v.innerHTML = `<strong>${title}</strong>${text}`
     moods.forEach((m, i) => {
       const b = box.children[i] as HTMLButtonElement
-      b.innerHTML = `${face(m, i)}<span>${LABEL[m]}</span>`
+      b.innerHTML = `${face(m)}<span>${LABEL[m]}</span>`
       b.ariaLabel = `Operator ${i + 1}: ${LABEL[m]}. Change to ${LABEL[NEXT[m]].toLowerCase()}`
     })
   }
