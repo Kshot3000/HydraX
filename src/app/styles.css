@@ -165,3 +165,19 @@ textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); borde
 .home .to { align-self: center; font-weight: 600; }
 .move + .move { border-top: 0; margin-top: -18px; }
 .on-till { color: var(--good); font-weight: 600; text-align: center; }
+
+.foot.stay { position: sticky; bottom: -20px; padding-block: 10px 20px; margin-bottom: -20px; background: var(--page); }
+.qr.small { width: min(170px, 26dvh); }
+.payers .face { width: 40px; height: 40px; font-size: 15px; }
+.center { align-self: center; }
+.payers li > :last-child:not(.face) { margin-left: auto; font-variant-numeric: tabular-nums; }
+.payers .state-paid { color: var(--good); }
+.shares { display: grid; gap: 10px; }
+.shares li { display: grid; grid-template-columns: 1fr 112px 44px; align-items: center; gap: 8px; }
+.shares .input { padding: 0; }
+.shares .input input { min-width: 0; width: 100%; }
+.shares li > .input + .input input, .shares output { text-align: right; font-variant-numeric: tabular-nums; }
+.shares b, .shares output { padding-inline: 14px; font-weight: 600; }
+.pick { display: grid; gap: 10px; }
+.pick button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 16px 10px 10px; border-radius: var(--round); background: var(--well); text-align: left; }
+.pick button span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }

@@ -37,5 +37,5 @@ export const saveTills = (t: Record<string, Till>) => write('hydrax-tills', t)
 /** Open requests, newest first, by the address they pay. */
 export type Requests = Record<string, PaymentRequest[]>
 export const savedRequests = (): Requests =>
-  Object.fromEntries(Object.entries(read<Requests>('hydrax-open-requests', {})).map(([k, list]) => [k, list.map((r) => ({ ...r, amount: BigInt(r.amount) }))]))
+  Object.fromEntries(Object.entries(read<Requests>('hydrax-open-requests', {})).map(([k, list]) => [k, list.map((r) => ({ ...r, amount: BigInt(r.amount), ...(r.shares && { shares: r.shares.map((s) => ({ ...s, amount: BigInt(s.amount) })) }) }))]))
 export const saveRequests = (r: Requests) => write('hydrax-open-requests', r)

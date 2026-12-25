@@ -6,7 +6,7 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 
 - Pay in a few taps: type an amount, pick a person, confirm. Or pay up to 20 people the same amount at once
 - Send to any Cardano wallet, even if its owner doesn't use HydraX
-- Split a bill with one link, and see who has paid
+- Split a bill with one link, equally or with an amount for each friend. See who has paid, and remind the others
 - Get paid with a QR code or link that turns to “Paid” by itself
 - Create a wallet on your phone that opens with your face, fingerprint or screen lock, with a recovery phrase that works in other Cardano wallets
 - Take payments in a shop: customers tap an NFC sticker, or scan a printed code, and see your current bill

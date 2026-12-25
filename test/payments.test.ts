@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { newRequest, shareOf, paymentNote, readRequest, readTill, requestLink, showNote, tillLink } from '../src/app/paymentLink'
+import { newRequest, paidShares, payersOf, paymentNote, readRequest, readTill, reminder, requestLink, shareOf, shareRequest, showNote, splitUp, tillLink } from '../src/app/paymentLink'
 import { concat } from '../src/core/bytes'
 import { addressFromBytes, parseAddress } from '../src/core/network'
 import { balance, buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
@@ -102,6 +102,29 @@ test('shares of a split bill always cover it', () => {
   for (const total of [1n, 9_990_000n, 123_456_789n]) for (let n = 1; n <= 30; n++) expect(shareOf(total, n) * BigInt(n)).toBeGreaterThanOrEqual(total)
   const r = newRequest(alice.address, 3_340_000n, 'Dinner', 2)
   expect(readRequest(new URL(requestLink(r, 'https://example.com/app.html')).hash, 'preprod')).toEqual(r)
+})
+
+test('friends can owe different amounts on one link', async () => {
+  const shares = [{ name: 'Maya & Co', amount: 12_400_000n }, { name: 'Sam', amount: 8_000_000n }]
+  const r = { ...newRequest(alice.address, 1n, 'Dinner'), ...splitUp(shares) }
+  const link = new URL(requestLink(r, 'https://example.com/app.html')).hash
+  expect(readRequest(link, 'preprod')).toEqual(r)
+  expect(() => readRequest(link.replace(/&owes=8/, ''), 'preprod')).toThrow('incomplete')
+
+  const head = await headWith(10_000_000n, 1n)
+  for (const who of [bob, carol]) head.give(who.address, 'head', { lovelace: 5_000_000n, [token]: 50_000_000n })
+  const pay = async (who: typeof bob, amount: bigint, i: number) =>
+    head.pay(who.sign(buildPayment(await head.utxos([who.address]), [{ address: alice.address, amount }], who.address, rules, paymentNote(shareRequest(r, i))).hex))
+  await pay(bob, 8_000_000n, 1)
+  // Paying Maya's share with too little doesn't count.
+  await pay(carol, 8_000_000n, 0)
+  let past = await head.activity([alice.address])
+  expect(paidShares(r, past)).toEqual([null, bob.address])
+  expect(reminder(r, past)).toBe('Still to pay for Dinner: Maya & Co 12.40 USDCx')
+  await pay(carol, 12_400_000n, 0)
+  past = await head.activity([alice.address])
+  expect(payersOf(r, past)).toEqual([carol.address, bob.address])
+  expect(showNote(past[0]!.note!)).toBe('Dinner')
 })
 
 test('deposits arrive in the head, with change left on Cardano', async () => {

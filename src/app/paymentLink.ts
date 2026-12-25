@@ -1,3 +1,4 @@
+import type { Activity } from '../core/ledger'
 import { type Network, checkAddress } from '../core/network'
 import { tillId } from '../core/till'
 import { MAX_NOTE_BYTES } from '../core/tx'
@@ -6,6 +7,7 @@ import { formatAmount, parseAmount } from '../core/value'
 /** A request to be paid. `ref` is unique, and comes back in the payment so it can be matched. */
 export interface PaymentRequest {
   to: string
+  /** What each person pays, or the sum of `shares`. */
   amount: bigint
   note: string
   ref: string
@@ -13,7 +15,16 @@ export interface PaymentRequest {
   people: number
   /** How many ways the bill was split, counting the person asking. Not part of the link. */
   split?: number
+  /** Who pays what, when the shares differ. */
+  shares?: Share[]
 }
+
+export interface Share {
+  name: string
+  amount: bigint
+}
+export const MAX_SHARES = 12
+export const MAX_SHARE_NAME = 20
 
 export const MAX_SPLIT = 30
 const CENT = 10_000n
@@ -35,11 +46,40 @@ export function newRequest(to: string, amount: bigint, note: string, people = 1)
   return request
 }
 
+/** One person's part of an unequal split, as a request of its own. The end of its reference says whose it is. */
+export const shareRequest = (r: PaymentRequest, i: number): PaymentRequest => ({ to: r.to, amount: r.shares![i]!.amount, note: r.note, ref: r.ref.slice(0, 8) + i.toString(16).padStart(2, '0'), people: 1 })
+
+/** Who has paid a request, found by the reference that comes back in the payment's note. */
+export function payersOf(r: PaymentRequest, activity: Activity[]): string[] {
+  if (r.shares) return paidShares(r, activity).filter((a) => a !== null)
+  return activity.filter((a) => a.kind === 'payment' && a.amount >= r.amount && a.note?.endsWith(`#${r.ref}`)).map((a) => a.others[0] ?? '')
+}
+/** For each share, the address that paid it. */
+export const paidShares = (r: PaymentRequest, activity: Activity[]): (string | null)[] => r.shares!.map((_, i) => payersOf(shareRequest(r, i), activity)[0] ?? null)
+
+/** What to send to friends who haven't paid yet. */
+export function reminder(r: PaymentRequest, activity: Activity[]): string {
+  const what = r.note && ` for ${r.note}`
+  if (r.shares) {
+    const paid = paidShares(r, activity)
+    return `Still to pay${what}: ${r.shares.filter((_, i) => paid[i] === null).map((s) => `${s.name} ${formatAmount(s.amount)}`).join(', ')} USDCx`
+  }
+  const left = r.people - payersOf(r, activity).length
+  return `${left === 1 ? 'One person still needs' : `${left} people still need`} to pay ${formatAmount(r.amount)} USDCx${what}`
+}
+
 export const paymentNote = (r: PaymentRequest) => `${r.note}${SEPARATOR}${r.ref}`.trim()
 export const showNote = (note: string) => note.replace(/ ?#[0-9a-f]{10}$/, '')
 
+export const splitUp = (shares: Share[]) => ({ shares, amount: shares.reduce((n, s) => n + s.amount, 0n), people: shares.length })
+
 export function requestLink(r: PaymentRequest, base: string): string {
-  const q = new URLSearchParams({ to: r.to, amount: formatAmount(r.amount, 0).replace(/,/g, ''), note: r.note, ref: r.ref, ...(r.people > 1 && { people: String(r.people) }) })
+  const plain = (n: bigint) => formatAmount(n, 0).replace(/,/g, '')
+  const q = new URLSearchParams({ to: r.to, ...(!r.shares && { amount: plain(r.amount) }), note: r.note, ref: r.ref, ...(!r.shares && r.people > 1 && { people: String(r.people) }) })
+  for (const s of r.shares ?? []) {
+    q.append('who', s.name)
+    q.append('owes', plain(s.amount))
+  }
   return `${base}#pay?${q}`
 }
 
@@ -48,7 +88,15 @@ export function readRequest(hash: string, network: Network): PaymentRequest | nu
   const q = new URLSearchParams(hash.slice(5))
   const ref = q.get('ref') ?? ''
   if (!/^[0-9a-f]{10}$/.test(ref)) throw new Error('This payment link is incomplete')
-  const request = { to: checkAddress(q.get('to') ?? '', network), amount: parseAmount(q.get('amount') ?? ''), note: (q.get('note') ?? '').slice(0, MAX_REQUEST_NOTE), ref, people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
+  const base = { to: checkAddress(q.get('to') ?? '', network), note: (q.get('note') ?? '').slice(0, MAX_REQUEST_NOTE), ref }
+  const owes = q.getAll('owes')
+  if (owes.length) {
+    const who = q.getAll('who')
+    const shares = owes.map((amount, i) => ({ name: (who[i] ?? '').trim().slice(0, MAX_SHARE_NAME), amount: parseAmount(amount) }))
+    if (who.length !== owes.length || owes.length > MAX_SHARES || shares.some((s) => !s.name || s.amount <= 0n)) throw new Error('This payment link is incomplete')
+    return { ...base, ...splitUp(shares) }
+  }
+  const request = { ...base, amount: parseAmount(q.get('amount') ?? ''), people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
   if (request.amount <= 0n) throw new Error('This payment link has no amount')
   return request
 }

@@ -6,16 +6,17 @@ import { balance } from '../core/payments'
 import { PracticeHead } from '../core/practiceHead'
 import type { Bill } from '../core/till'
 import { formatAmount } from '../core/value'
-import { Ask, Done, payersOf } from './Ask'
+import { Ask, Done } from './Ask'
 import { Home, readAmount } from './Home'
 import { Install, isInstalled } from './Install'
 import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send } from './Send'
+import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
-import { type PaymentRequest, type TillLink, newRequest, readRequest, readTill, shareOf, showNote } from './paymentLink'
+import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, shareOf, showNote } from './paymentLink'
 import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { useHead } from './useHead'
@@ -159,7 +160,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const mine = (wallet && requests[wallet.address]) ?? []
   const shown = asking && mine.find((r) => r.ref === asking.ref)
   const myTill = wallet ? tills[wallet.address] : undefined
-  const bill = myTill && view === 'ask' && shown && payersOf(shown, account?.activity ?? []).length < shown.people ? shown : null
+  const bill = myTill && view === 'ask' && shown && !shown.shares && payersOf(shown, account?.activity ?? []).length < shown.people ? shown : null
   const billText = bill && toJson(bill)
   const sending = useRef(Promise.resolve())
   useEffect(() => {
@@ -275,7 +276,8 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           </Home>
         )}
         {view === 'till' && till && <AtTill head={head} till={till} open={payTill} type={() => setView('home')} back={home} />}
-        {view === 'send' && account && (
+        {view === 'send' && toPay?.shares && <PickShare head={head} request={toPay} asker={nameOf(toPay.to)} pick={setToPay} back={home} />}
+        {view === 'send' && account && !toPay?.shares && (
           <Send
             key={toPay?.ref}
             head={head}
@@ -315,6 +317,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             change={(r) => keep(mine.map((x) => (x.ref === r.ref ? r : x)))}
             activity={account?.activity ?? []}
             nameOf={nameOf}
+            names={named.map((c) => c.name)}
             back={home}
             base={base}
             atTill={atTill}
@@ -464,7 +467,7 @@ function Welcome({ head, status, problem, request, till, choose, practise }: { h
   }
   return (
     <main className="welcome">
-      <h2>{request ? `Pay ${formatAmount(request.amount)} USDCx` : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
+      <h2>{request ? (request.shares ? 'Pay your share' : `Pay ${formatAmount(request.amount)} USDCx`) : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
       <p>{request ? request.note || 'Someone sent you a payment request.' : till ? 'Open your wallet to see the bill.' : 'Pay, split bills and get paid with no payment fee.'}</p>
       <section>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
