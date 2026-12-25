@@ -4,7 +4,7 @@ import { type Network, USDCX, checkAddress } from '../core/network'
 import { type Payment, balance, buildPayment } from '../core/payments'
 import { MAX_NOTE_BYTES, addSignatures } from '../core/tx'
 import { type Utxo, amountOf, formatAmount, parseAmount } from '../core/value'
-import { type PaymentRequest, paymentNote } from './request'
+import { type PaymentRequest, paymentNote } from './paymentLink'
 import { Field, type Say, shorten, useAction } from './ui'
 import type { Wallet } from './wallets'
 

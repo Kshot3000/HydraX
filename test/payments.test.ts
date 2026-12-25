@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { newRequest, paymentNote, readRequest, requestLink, showNote } from '../src/app/request'
+import { newRequest, paymentNote, readRequest, requestLink, showNote } from '../src/app/paymentLink'
 import { balance, buildPayment, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
 import { PracticeHead } from '../src/core/practiceHead'
 import { buildTx } from '../src/core/tx'

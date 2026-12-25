@@ -2,7 +2,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import type { Activity } from '../core/ledger'
 import { formatAmount, parseAmount } from '../core/value'
-import { MAX_REQUEST_NOTE, type PaymentRequest, newRequest, paymentNote, requestLink } from './request'
+import { MAX_REQUEST_NOTE, type PaymentRequest, newRequest, paymentNote, requestLink } from './paymentLink'
 import { Copy, Field, type Say } from './ui'
 import type { Wallet } from './wallets'
 
