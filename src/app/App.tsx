@@ -8,6 +8,7 @@ import type { Bill } from '../core/till'
 import { formatAmount } from '../core/value'
 import { Ask, Done, payersOf } from './Ask'
 import { Home, readAmount } from './Home'
+import { Install, isInstalled } from './Install'
 import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send } from './Send'
@@ -183,7 +184,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" />
         </svg>
-        {__PRACTICE__ ? 'HydraX' : <a href="./">HydraX</a>}
+        {__PRACTICE__ || isInstalled() ? 'HydraX' : <a href="./">HydraX</a>}
       </h1>
       {state && !(problem && !wallet) && <p className={problem ? 'state bad' : 'state'}>{state}</p>}
       {wallet && practice && (
@@ -364,6 +365,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             }}
           />
         </details>
+        <Install />
         <History activity={account?.activity} nameOf={nameOf} />
         <p className="mine">
           <span title={wallet.address}>{shorten(wallet.address)}</span>

@@ -11,6 +11,7 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 - Create a wallet on your phone that opens with your face, fingerprint or screen lock, with a recovery phrase that works in other Cardano wallets
 - Take payments in a shop: customers tap an NFC sticker, or scan a printed code, and see your current bill
 - Add USDCx from a Cardano wallet, and withdraw all or part of it
+- Put it on your home screen, where it opens like any other app, even with a poor connection
 - Practice mode: the whole app with a simulated head and play money
 
 **Status:** early. Payments, deposits and withdrawals are tested with a real hydra-node (2.5.0) on a private Cardano network. The phone wallet has passed in Chrome with a simulated passkey, not yet on real phones. HydraX has not been tried on a public network or with real wallet extensions, and nothing has been audited. Use the preprod test network. What comes next is in [ROADMAP.md](ROADMAP.md).

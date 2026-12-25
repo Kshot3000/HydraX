@@ -32,7 +32,7 @@ const MAX_BODY = 128 * 1024
 const DRAFT_LIFETIME = 15 * 60_000
 const BILL_LIFETIME = 15 * 60_000
 const MAX_TILLS = 10_000
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' }
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
 
 export function createApp(config: Config): { server: Server; stop: () => void } {
   const token = config.token ?? USDCX[config.network]

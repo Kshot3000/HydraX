@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { type Plugin, defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
@@ -13,7 +15,7 @@ export default defineConfig(({ mode }) => {
   process.env.VITE_PRACTICE_URL ??= 'app.html?practice'
   return {
     base: './',
-    plugins: [react(), linkPreview(), ...(single ? [viteSingleFile()] : [])],
+    plugins: [react(), linkPreview(), single ? viteSingleFile() : installable()],
     define: { __PRACTICE__: JSON.stringify(practice) },
     build: {
       outDir: single ? `dist-${mode}` : 'dist',
@@ -22,6 +24,38 @@ export default defineConfig(({ mode }) => {
     server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   }
 })
+
+/** What a phone needs to put the app on its home screen and open it without a connection. */
+function installable(): Plugin {
+  const start = process.env.VITE_APP_URL!.startsWith('app.html') ? process.env.VITE_APP_URL : 'app.html'
+  const icon = (size: number, purpose: string) => ({ src: `icon-${purpose}-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose })
+  const manifest = {
+    id: 'app.html', name: 'HydraX', short_name: 'HydraX', description: 'Pay and get paid in USDCx on Cardano.',
+    start_url: start, scope: './', display: 'standalone', orientation: 'portrait', background_color: '#0b0c0f', theme_color: '#0b0c0f',
+    icons: [icon(192, 'any'), icon(512, 'any'), icon(512, 'maskable')],
+  }
+  return {
+    name: 'installable',
+    enforce: 'post',
+    transformIndexHtml: (_, { path }) =>
+      path === '/app.html'
+        ? [
+            { tag: 'link', attrs: { rel: 'manifest', href: './app.webmanifest' } },
+            { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-maskable-180.png' } },
+          ]
+        : [],
+    generateBundle(_, bundle) {
+      const html = bundle['app.html']
+      if (html?.type !== 'asset') throw new Error('The build made no app.html')
+      const page = String(html.source)
+      const files = ['app.html', ...new Set([...page.matchAll(/assets\/[\w.-]+/g)].map(([f]) => f)), ...Object.keys(bundle).filter((f) => /geist-latin-wght-normal/.test(f))]
+      const version = `hydrax-${createHash('sha256').update(page).digest('hex').slice(0, 12)}`
+      const worker = readFileSync(new URL('src/app/sw.js', import.meta.url), 'utf8').replace("'__VERSION__'", JSON.stringify(version)).replace("['__FILES__']", JSON.stringify(files))
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker })
+      this.emitFile({ type: 'asset', fileName: 'app.webmanifest', source: JSON.stringify(manifest) })
+    },
+  }
+}
 
 function linkPreview(): Plugin {
   const site = process.env.VITE_SITE_URL?.replace(/\/?$/, '/')

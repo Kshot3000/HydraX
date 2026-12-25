@@ -154,6 +154,7 @@ summary::after { content: ''; margin-left: auto; width: 9px; height: 9px; border
 @media (prefers-reduced-motion: reduce) { .done path, .at-paid main { animation: none; } }
 
 .phone { display: grid; gap: 14px; }
+.move > .phone { padding-bottom: 18px; }
 .links { display: flex; flex-wrap: wrap; gap: 0 20px; }
 textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--round); background: var(--well); color: inherit; font: inherit; resize: vertical; }
 .words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; counter-reset: word; }
