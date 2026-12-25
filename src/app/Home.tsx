@@ -21,11 +21,13 @@ interface Props {
   ask: () => void
   split: () => void
   add: () => void
+  /** Only paying makes sense, because it's already clear who gets it. */
+  payOnly?: boolean
   children?: ReactNode
 }
 
 /** The first screen: how much, then pay or request. */
-export function Home({ amount, setAmount, held, ready, pay, ask, split, add, children }: Props) {
+export function Home({ amount, setAmount, held, ready, pay, ask, split, add, payOnly, children }: Props) {
   const change = (next: string) => {
     const text = next.replace(',', '.').replace(/^0+(?=\d)/, '').replace(/^\./, '0.')
     if (VALID.test(text)) setAmount(text)
@@ -69,13 +71,17 @@ export function Home({ amount, setAmount, held, ready, pay, ask, split, add, chi
           </button>
         ))}
       </div>
-      <div className="ways">
-        <button type="button" className="main plain" disabled={n <= 0n} onClick={split}>
-          Split
-        </button>
-        <button type="button" className="main plain" disabled={n <= 0n} onClick={ask}>
-          Request
-        </button>
+      <div className={payOnly ? 'ways only' : 'ways'}>
+        {!payOnly && (
+          <>
+            <button type="button" className="main plain" disabled={n <= 0n} onClick={split}>
+              Split
+            </button>
+            <button type="button" className="main plain" disabled={n <= 0n} onClick={ask}>
+              Request
+            </button>
+          </>
+        )}
         <button className="main" disabled={n <= 0n || short || !ready}>
           Pay
         </button>

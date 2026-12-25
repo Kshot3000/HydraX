@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { newRequest, shareOf, paymentNote, readRequest, requestLink, showNote } from '../src/app/paymentLink'
+import { newRequest, shareOf, paymentNote, readRequest, readTill, requestLink, showNote, tillLink } from '../src/app/paymentLink'
 import { balance, buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
 import { PracticeHead } from '../src/core/practiceHead'
 import { buildTx } from '../src/core/tx'
@@ -127,4 +127,17 @@ test('payment links carry the request, and damaged ones are refused', () => {
   expect(readRequest('#pay', 'preprod')).toBeNull()
   expect(() => readRequest(hash, 'mainnet')).toThrow(/test network/)
   expect(() => readRequest(hash.replace('12.5', '-3'), 'preprod')).toThrow()
+})
+
+test('a till sticker always leads to the same shop', () => {
+  const till = { key: 'ab'.repeat(16), name: 'Corner Café & Co' }
+  const { to } = { to: person(1).address }
+  const link = tillLink(till, to, 'https://example.com/app.html?practice')
+  expect(link).toBe(tillLink(till, to, 'https://example.com/app.html?practice'))
+  expect(link).not.toContain(till.key)
+  const hash = new URL(link).hash
+  expect(readTill(hash, 'preprod')).toMatchObject({ to, name: till.name })
+  expect(readRequest(hash, 'preprod')).toBeNull()
+  expect(() => readTill(hash, 'mainnet')).toThrow(/test network/)
+  expect(() => readTill('#till?id=1', 'preprod')).toThrow(/incomplete/)
 })

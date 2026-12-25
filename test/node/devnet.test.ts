@@ -130,7 +130,7 @@ test('a deposit made on Cardano can be spent in the head', async () => {
   expect(await post('/api/deposit/submit', { cborHex: alice.sign(draft.cborHex) })).toEqual({})
   await soon(async () => expect(await get(`/api/deposits?addresses=${alice.address}`)).toHaveLength(1))
   await soon(async () => expect(sum(await money(alice.address))).toBe(100_000_000n))
-  expect(await get(`/api/deposits?addresses=${alice.address}`)).toEqual([])
+  await soon(async () => expect(await get(`/api/deposits?addresses=${alice.address}`)).toEqual([]))
   expect(sum(onCardano(alice.address))).toBe(400_000_000n)
 
   const tx = buildPayment(await money(alice.address), [{ address: bob.address, amount: 30_000_000n }], alice.address, rules)

@@ -16,12 +16,16 @@ interface Props {
   activity: Activity[]
   nameOf: (address: string) => string
   back: () => void
+  /** Where the links lead. */
+  base: string
+  /** Whether the shop's till shows this bill too. */
+  atTill: 'shown' | 'failed' | null
   /** Practice mode: open the request as someone else on this page. */
   tryAs: { name: string; open: () => void }[]
 }
 
-export function Ask({ request, total, change, activity, nameOf, back, tryAs }: Props) {
-  const link = requestLink(request, location.origin + location.pathname)
+export function Ask({ request, total, change, activity, nameOf, back, base, atTill, tryAs }: Props) {
+  const link = requestLink(request, base)
   const code = useMemo(() => renderSVG(link, { border: 2 }), [link])
   const payers = payersOf(request, activity)
   const paid = payers.length >= request.people
@@ -43,6 +47,7 @@ export function Ask({ request, total, change, activity, nameOf, back, tryAs }: P
           USDCx{ways > 1 && ' each'}
           {request.note && !open && ` for ${request.note}`}
         </p>
+        {atTill && <p className={atTill === 'failed' ? 'state bad' : 'on-till'}>{atTill === 'shown' ? 'On your till. Ask them to tap the sticker.' : 'Your till can’t be reached. Let them scan this code.'}</p>}
       </div>
       {ways > 1 && !open && (
         <ul className="payers" aria-live="polite">

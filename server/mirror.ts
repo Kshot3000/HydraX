@@ -117,7 +117,12 @@ export class HeadMirror {
       case 'CommitApproved': {
         // This event names the outputs, not the deposit.
         const refs = Object.keys(e.utxoToCommit)
-        for (const d of this.pending.values()) if (d.outs.some((o) => refs.includes(o.ref))) d.stage = 'approved'
+        for (const d of this.pending.values())
+          if (d.outs.some((o) => refs.includes(o.ref))) {
+            d.stage = 'approved'
+            // The money can be spent a moment before the deposit is reported as final.
+            this.history.know(entries(d.outs))
+          }
         break
       }
       case 'CommitFinalized': {

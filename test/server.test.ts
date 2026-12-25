@@ -7,6 +7,7 @@ import { createApp } from '../server/app'
 import { parseHydra, toHydraUtxo, writeHydra } from '../server/hydra'
 import { type DepositPlan, buildPayment, buildWithdrawal, planDeposit } from '../src/core/payments'
 import { toJson } from '../src/core/api'
+import { newTillKey, readBill, tillId } from '../src/core/till'
 import type { Utxo } from '../src/core/value'
 import { person, rules, token, utxo } from './helpers'
 
@@ -56,6 +57,31 @@ beforeEach(() => {
   answer = {}
   ledger = [utxo(alice.address, { lovelace: 9_000_000n, [token]: 2n ** 60n + 1n }), utxo(bob.address, { lovelace: 2_000_000n })]
   emit({ tag: 'NodeSynced' })
+})
+
+test('shows a shop’s bill at its till, and only the shop can change it', async () => {
+  const key = newTillKey()
+  const at = `/api/till?id=${tillId(key)}`
+  const bill = { amount: 4_500_000n, note: 'Flat white', ref: '00112233aa', people: 1 }
+  expect(await get(at)).toEqual({ bill: null })
+  expect((await post('/api/till', { key, bill })).status).toBe(200)
+  expect(readBill((await get(at)).bill)).toEqual(bill)
+  for (const bad of [{ key: tillId(key), bill }, { key, bill: { ...bill, amount: -1n } }, { key, bill: { ...bill, note: 'x'.repeat(41) } }, { key, bill: { ...bill, people: 1.5 } }]) expect((await post('/api/till', bad)).status).toBe(400)
+  expect((await get(at)).bill.amount).toBe('4500000')
+  await post('/api/till', { key, bill: null })
+  expect(await get(at)).toEqual({ bill: null })
+
+  // A paid bill goes away by itself, once everyone who shares it has paid.
+  await post('/api/till', { key, bill: { ...bill, people: 2 } })
+  const share = alice.sign(buildPayment(ledger.slice(0, 1), [{ address: bob.address, amount: bill.amount }], alice.address, rules, `Flat white #${bill.ref}`).hex)
+  answer['POST /transaction'] = { status: 400, body: 'Not enough money' }
+  await post('/api/pay', { cborHex: share })
+  expect((await get(at)).bill.people).toBe(2)
+  answer['POST /transaction'] = { status: 200, body: { tag: 'SubmitTxConfirmed', snapshotNumber: 1 } }
+  await post('/api/pay', { cborHex: share })
+  expect((await get(at)).bill.people).toBe(1)
+  await post('/api/pay', { cborHex: share })
+  expect(await get(at)).toEqual({ bill: null })
 })
 
 test('reports the head, and shows each person only their own money, exactly', async () => {

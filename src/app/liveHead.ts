@@ -1,5 +1,6 @@
 import { type Head, type PendingDeposit, type Status, readOut, toJson } from '../core/api'
 import type { Activity } from '../core/ledger'
+import { readBill } from '../core/till'
 import type { Utxo } from '../core/value'
 
 async function call(path: string, body?: unknown) {
@@ -30,6 +31,11 @@ export const liveHead: Head = {
   draftDeposit: async (plan) => (await call('/deposit/draft', plan)).cborHex,
   submitDeposit: (cborHex) => call('/deposit/submit', { cborHex }),
   recoverDeposit: (id) => call('/deposit/recover', { id }),
+  async tillBill(id) {
+    const { bill } = await call(`/till?id=${id}`)
+    return bill && readBill(bill)
+  },
+  showAtTill: (key, bill) => call('/till', { key, bill }),
   onChange(listener) {
     const events = new EventSource('/api/events')
     events.onmessage = listener

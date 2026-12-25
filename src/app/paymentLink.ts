@@ -1,4 +1,5 @@
 import { type Network, checkAddress } from '../core/network'
+import { tillId } from '../core/till'
 import { MAX_NOTE_BYTES } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
 
@@ -50,4 +51,23 @@ export function readRequest(hash: string, network: Network): PaymentRequest | nu
   const request = { to: checkAddress(q.get('to') ?? '', network), amount: parseAmount(q.get('amount') ?? ''), note: (q.get('note') ?? '').slice(0, MAX_REQUEST_NOTE), ref, people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
   if (request.amount <= 0n) throw new Error('This payment link has no amount')
   return request
+}
+
+/** What a till's sticker says. It never changes, so the same sticker serves every sale. */
+export interface TillLink {
+  to: string
+  id: string
+  name: string
+}
+export const MAX_TILL_NAME = 30
+
+export const tillLink = (till: { key: string; name: string }, to: string, base: string) => `${base}#till?${new URLSearchParams({ to, id: tillId(till.key), name: till.name })}`
+
+export function readTill(hash: string, network: Network): TillLink | null {
+  if (!hash.startsWith('#till?')) return null
+  const q = new URLSearchParams(hash.slice(6))
+  const id = q.get('id') ?? ''
+  const name = (q.get('name') ?? '').trim().slice(0, MAX_TILL_NAME)
+  if (!/^[0-9a-f]{24}$/.test(id) || !name) throw new Error('This till sticker is incomplete')
+  return { to: checkAddress(q.get('to') ?? '', network), id, name }
 }

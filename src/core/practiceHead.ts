@@ -5,6 +5,7 @@ import { History } from './ledger'
 import { USDCX, addressFromHex, parseAddress } from './network'
 import type { DepositPlan } from './payments'
 import { buildTx, decodeTx, hash224, minLovelace } from './tx'
+import { type Bill, tillId } from './till'
 import { type TxOut, type Utxo, type Value, addValues, amountOf, isZero, subtract } from './value'
 
 /** The ledger rules that matter for simple payments, checked the way a Hydra node checks them. */
@@ -45,6 +46,7 @@ export class PracticeHead implements Head {
   private drafts = new Map<string, DepositPlan>()
   private history = new History()
   private listeners = new Set<() => void>()
+  private tills = new Map<string, Bill>()
   private counter = 0
   private readonly token = USDCX.preprod
   private readonly coinsPerByte = 4310n
@@ -54,11 +56,11 @@ export class PracticeHead implements Head {
   private changed = () => this.listeners.forEach((l) => l())
   private nextRef = () => `${(++this.counter).toString(16).padStart(64, '0')}#0`
 
-  /** Hands out play money. */
   has(address: string): boolean {
     return [...this.head.values()].some((o) => o.address === address)
   }
 
+  /** Hands out play money. */
   give(address: string, place: 'head' | 'cardano', value: Value) {
     const ref = this.nextRef()
     ;(place === 'head' ? this.head : this.cardano).set(ref, { address, value })
@@ -143,6 +145,14 @@ export class PracticeHead implements Head {
 
   async recoverDeposit() {
     throw new Error('Practice deposits always arrive, so there is nothing to recover')
+  }
+
+  async tillBill(id: string) {
+    return this.tills.get(id) ?? null
+  }
+  async showAtTill(key: string, bill: Bill | null) {
+    if (bill) this.tills.set(tillId(key), bill)
+    else this.tills.delete(tillId(key))
   }
 
   onChange(listener: () => void) {

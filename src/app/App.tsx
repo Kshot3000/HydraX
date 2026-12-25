@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Head, Status } from '../core/api'
+import { type Head, type Status, toJson } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { USDCX } from '../core/network'
 import { balance } from '../core/payments'
 import { PracticeHead } from '../core/practiceHead'
+import type { Bill } from '../core/till'
 import { formatAmount } from '../core/value'
 import { Ask, Done, payersOf } from './Ask'
 import { Home, readAmount } from './Home'
 import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send } from './Send'
+import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
-import { type PaymentRequest, newRequest, readRequest, shareOf, showNote } from './paymentLink'
-import { type Contact, type Requests, isBackedUp, saveContacts, saveRequests, savedContacts, savedRequests } from './saved'
+import { type PaymentRequest, type TillLink, newRequest, readRequest, readTill, shareOf, showNote } from './paymentLink'
+import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
 
+// Waits for a pause in typing the note.
+const TILL_DELAY = 250
 const LOCK_AFTER = 5 * 60_000
 
 export function App() {
@@ -71,7 +75,7 @@ interface ShellProps {
   addPhone?: (w: Wallet) => void
 }
 
-type View = 'home' | 'send' | 'ask' | 'wallet' | 'paid'
+type View = 'home' | 'till' | 'send' | 'ask' | 'wallet' | 'paid'
 const MAX_RECENT = 8
 const MAX_OPEN_REQUESTS = 20
 
@@ -81,6 +85,9 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const [view, setView] = useState<View>('home')
   const [amount, setAmount] = useState('')
   const [toPay, setToPay] = useState<PaymentRequest | null>(null)
+  const [till, setTill] = useState<TillLink | null>(null)
+  const [tills, setTills] = useState<Record<string, Till>>(practice ? {} : savedTills)
+  const [atTill, setAtTill] = useState<'shown' | 'failed' | null>(null)
   const [linkProblem, setLinkProblem] = useState<string | null>(null)
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const [requests, setRequests] = useState<Requests>(practice ? {} : savedRequests)
@@ -104,6 +111,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const reset = useCallback(() => {
     setView('home')
     setToPay(null)
+    setTill(null)
     setReceipt(null)
     setAsking(null)
   }, [])
@@ -122,17 +130,20 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
     return () => removeEventListener('popstate', back)
   }, [reset])
 
-  // A payment link opens straight on the bill.
+  // A payment link opens straight on the bill, and a till sticker on whatever the shop is charging now.
   useEffect(() => {
     if (!network) return
     const read = () => {
       try {
         const r = readRequest(location.hash, network)
-        if (!r) return
+        const t = readTill(location.hash, network)
+        if (!r && !t) return
         // Paid or not, going back shouldn't open the bill again.
         history.replaceState(null, '', location.pathname + location.search)
         setToPay(r)
-        show('send')
+        setTill(t)
+        setLinkProblem(null)
+        show(r ? 'send' : 'till')
       } catch (e) {
         setLinkProblem((e as Error).message)
       }
@@ -141,6 +152,27 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
     addEventListener('hashchange', read)
     return () => removeEventListener('hashchange', read)
   }, [network, show])
+
+  // While a request is on the shop's screen, its till shows the same bill.
+  const mine = (wallet && requests[wallet.address]) ?? []
+  const shown = asking && mine.find((r) => r.ref === asking.ref)
+  const myTill = wallet ? tills[wallet.address] : undefined
+  const bill = myTill && view === 'ask' && shown && payersOf(shown, account?.activity ?? []).length < shown.people ? shown : null
+  const billText = bill && toJson(bill)
+  const sending = useRef(Promise.resolve())
+  useEffect(() => {
+    if (!myTill || !bill) return
+    let on = true
+    const tell = (b: Bill | null) => (sending.current = sending.current.then(() => head.showAtTill(myTill.key, b)).then(() => on && b && setAtTill('shown'), () => on && b && setAtTill('failed')) as Promise<void>)
+    const { amount, note, ref, people } = bill
+    const timer = setTimeout(() => void tell({ amount, note, ref, people }), TILL_DELAY)
+    return () => {
+      on = false
+      clearTimeout(timer)
+      setAtTill(null)
+      void tell(null)
+    }
+  }, [head, myTill, billText])
 
   const problem = error ?? status?.problem
   const state = practice ? 'Play money' : (problem ?? (status ? (network === 'preprod' ? 'Test money only' : null) : 'Connecting'))
@@ -175,27 +207,31 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
     return (
       <>
         {header}
-        <Welcome status={status} problem={linkProblem ?? problem} request={toPay} choose={choose} practise={practise} />
+        <Welcome status={status} problem={linkProblem ?? problem} request={toPay} till={till} choose={choose} practise={practise} />
         <Safety practice={practice} parties={status?.parties} />
       </>
     )
 
   // To the other practice people, "You" needs a name of its own.
   const named: Contact[] = [...people.filter((p) => p !== wallet), ...friends, ...contacts].map(({ name, address }) => ({ name: name === 'You' ? 'Alex' : name, address }))
-  const nameOf = (address: string) => named.find((c) => c.address === address)?.name ?? shorten(address)
+  const nameOf = (address: string) => named.find((c) => c.address === address)?.name ?? (till?.to === address ? till.name : shorten(address))
   const recent = [...new Set((account?.activity ?? []).flatMap((a) => a.others))].filter((a) => !wallet.addresses.includes(a) && !named.some((c) => c.address === a))
   const payable = [...named, ...recent.slice(0, MAX_RECENT).map((address) => ({ address, name: `addr…${address.slice(-4)}` }))]
   const held = account && balance(account.utxos, USDCX[status.network])
-  const mine = requests[wallet.address] ?? []
   const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
   const safe = !wallet.phrase || backedUp || isBackedUp(wallet.address)
-  const shown = asking && mine.find((r) => r.ref === asking.ref)
 
   const keep = (list: PaymentRequest[]) => {
     const next = { ...requests, [wallet.address]: list.slice(0, MAX_OPEN_REQUESTS) }
     setRequests(next)
     if (!practice) saveRequests(next)
   }
+  // The address comes from the sticker, whatever the server says.
+  const payTill = (b: Omit<Bill, 'people'> & { people?: number }) => {
+    setToPay({ people: 1, ...b, to: till!.to })
+    show('send')
+  }
+  const base = `${location.origin}${location.pathname}${practice && !__PRACTICE__ ? '?practice' : ''}`
   const ask = (split: number) => {
     const total = readAmount(amount)
     const r = { ...newRequest(wallet.address, shareOf(total, split), '', Math.max(split - 1, 1)), split }
@@ -210,24 +246,26 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
       <main>
         {(view === 'home' || view === 'wallet') && header}
         {(view === 'home' || view === 'wallet') && (
-          <Home amount={amount} setAmount={setAmount} held={held} ready={status.ready} pay={() => show('send')} ask={() => ask(1)} split={() => ask(2)} add={() => show('wallet')}>
+          <Home amount={amount} setAmount={setAmount} held={held} ready={status.ready} pay={() => (till ? payTill(newRequest(till.to, readAmount(amount), '')) : show('send'))} payOnly={!!till} ask={() => ask(1)} split={() => ask(2)} add={() => show('wallet')}>
             <button type="button" className="purse" onClick={() => show('wallet')}>
               <span>Balance</span>
               <b>{held === null ? '…' : formatAmount(held)}</b>
             </button>
             {linkProblem && <p className="message bad">{linkProblem}</p>}
-            {!safe && !!held && !unpaid[0] && (
+            {till && <p className="to">To {nameOf(till.to)}</p>}
+            {!till && !safe && !!held && !unpaid[0] && (
               <button type="button" className="open" onClick={() => show('wallet')}>
                 Back up your wallet
               </button>
             )}
-            {unpaid[0] && (
+            {!till && unpaid[0] && (
               <button type="button" className="open" onClick={() => (setAsking({ ref: unpaid[0]!.ref, total: null }), show('ask'))}>
                 {unpaid[0].note || 'Your request'}: {payersOf(unpaid[0], account?.activity ?? []).length} of {unpaid[0].people} paid
               </button>
             )}
           </Home>
         )}
+        {view === 'till' && till && <AtTill head={head} till={till} open={payTill} type={() => setView('home')} back={home} />}
         {view === 'send' && account && (
           <Send
             key={toPay?.ref}
@@ -269,6 +307,8 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             activity={account?.activity ?? []}
             nameOf={nameOf}
             back={home}
+            base={base}
+            atTill={atTill}
             tryAs={people
               .filter((p) => p !== wallet)
               .map((p) => ({
@@ -303,6 +343,20 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
           </details>
         )}
+        <details className="move" key={`till ${wallet.address}`}>
+          <summary>{myTill ? `Your till: ${myTill.name}` : 'Take payments in a shop'}</summary>
+          <TillSetup
+            till={myTill}
+            address={wallet.address}
+            base={base}
+            change={(t) => {
+              const { [wallet.address]: _, ...rest } = tills
+              const next = t ? { ...rest, [wallet.address]: t } : rest
+              setTills(next)
+              if (!practice) saveTills(next)
+            }}
+          />
+        </details>
         <History activity={account?.activity} nameOf={nameOf} />
         <p className="mine">
           <span title={wallet.address}>{shorten(wallet.address)}</span>
@@ -381,7 +435,7 @@ function History({ activity, nameOf }: { activity: Activity[] | undefined; nameO
   )
 }
 
-function Welcome({ status, problem, request, choose, practise }: { status: Status | null; problem?: string; request: PaymentRequest | null; choose: (w: Wallet) => void; practise?: () => void }) {
+function Welcome({ status, problem, request, till, choose, practise }: { status: Status | null; problem?: string; request: PaymentRequest | null; till: TillLink | null; choose: (w: Wallet) => void; practise?: () => void }) {
   const [failed, setFailed] = useState<string | null>(null)
   const [wallets, setWallets] = useState(installedWallets)
   // Wallet extensions can take a moment to appear.
@@ -400,8 +454,8 @@ function Welcome({ status, problem, request, choose, practise }: { status: Statu
   }
   return (
     <main className="welcome">
-      <h2>{request ? `Pay ${formatAmount(request.amount)} USDCx` : 'Pay anyone in USDCx, right away'}</h2>
-      <p>{request ? request.note || 'Someone sent you a payment request.' : 'Pay, split bills and get paid with no payment fee.'}</p>
+      <h2>{request ? `Pay ${formatAmount(request.amount)} USDCx` : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
+      <p>{request ? request.note || 'Someone sent you a payment request.' : till ? 'Open your wallet to see the bill.' : 'Pay, split bills and get paid with no payment fee.'}</p>
       <section>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
         {phone && <PhoneWallet network={status?.network} open={choose} />}

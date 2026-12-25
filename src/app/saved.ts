@@ -26,6 +26,14 @@ const BACKED_UP = 'hydrax-backed-up'
 export const isBackedUp = (address: string) => read<string[]>(BACKED_UP, []).includes(address)
 export const markBackedUp = (address: string) => write(BACKED_UP, [...new Set([...read<string[]>(BACKED_UP, []), address])])
 
+/** A shop's till. The key lets this device set the bill that customers see. */
+export interface Till {
+  key: string
+  name: string
+}
+export const savedTills = () => read<Record<string, Till>>('hydrax-tills', {})
+export const saveTills = (t: Record<string, Till>) => write('hydrax-tills', t)
+
 /** Open requests, newest first, by the address they pay. */
 export type Requests = Record<string, PaymentRequest[]>
 export const savedRequests = (): Requests =>

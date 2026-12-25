@@ -4,6 +4,7 @@ import { extname, join, normalize } from 'node:path'
 import { type Status, readOut, toJson } from '../src/core/api'
 import { type Network, USDCX, checkAddress } from '../src/core/network'
 import { decodeTx } from '../src/core/tx'
+import { type Bill, readBill, tillId } from '../src/core/till'
 import { type Utxo, amountOf } from '../src/core/value'
 import { HydraError, HydraNode } from './hydra'
 import { HeadMirror } from './mirror'
@@ -24,6 +25,8 @@ class BadRequest extends Error {}
 
 const MAX_BODY = 128 * 1024
 const DRAFT_LIFETIME = 15 * 60_000
+const BILL_LIFETIME = 15 * 60_000
+const MAX_TILLS = 10_000
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' }
 
 export function createApp(config: Config): { server: Server; stop: () => void } {
@@ -32,6 +35,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
   const mirror = new HeadMirror(token)
   const streams = new Set<ServerResponse>()
   const drafts = new Map<string, number>()
+  const tills = new Map<string, { bill: Bill; until: number }>()
   const limits = new RateLimits()
   let coinsPerByte: bigint | undefined
   let utxos: Promise<Utxo[]> | undefined
@@ -65,6 +69,17 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       })
     }
     return utxos
+  }
+
+  /** Takes a paid bill off its till, even if the shop's own screen is closed, so the next customer can't pay it again. */
+  const paidAtTill = (note: string | undefined) => {
+    const ref = /#([0-9a-f]{10})$/.exec(note ?? '')?.[1]
+    if (!ref) return
+    for (const [id, t] of tills)
+      if (t.bill.ref === ref) {
+        if (t.bill.people > 1) t.bill.people--
+        else tills.delete(id)
+      }
   }
 
   const addressesOf = (url: URL) => {
@@ -106,9 +121,25 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         res.on('close', () => streams.delete(res))
         return undefined
       }
+      case 'GET /till': {
+        const shown = tills.get(url.searchParams.get('id') ?? '')
+        return { bill: shown && shown.until > Date.now() ? shown.bill : null }
+      }
+      case 'POST /till': {
+        const body = await readBody(req)
+        const { id, bill } = userInput(() => ({ id: tillId(String(body.key)), bill: body.bill && readBill(body.bill) }))
+        tills.delete(id)
+        if (!bill) return {}
+        if (tills.size >= MAX_TILLS) for (const [k, t] of tills) if (t.until < Date.now()) tills.delete(k)
+        if (tills.size >= MAX_TILLS) throw new TooMany('Too many tills are open right now')
+        tills.set(id, { bill, until: Date.now() + BILL_LIFETIME })
+        return {}
+      }
       case 'POST /pay': {
         const hex = txFrom(await readBody(req))
-        const confirmed = (await node.submit(hex)) || (await mirror.confirmed(decodeTx(hex).txId, config.confirmTimeoutMs ?? 15_000))
+        const tx = decodeTx(hex)
+        const confirmed = (await node.submit(hex)) || (await mirror.confirmed(tx.txId, config.confirmTimeoutMs ?? 15_000))
+        paidAtTill(tx.note)
         return { confirmed }
       }
       case 'POST /withdraw':
