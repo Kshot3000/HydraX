@@ -1,0 +1,116 @@
+import type { DepositStage, PendingDeposit } from '../src/core/api'
+import { History } from '../src/core/ledger'
+import { type TxOut, type Utxo, amountOf } from '../src/core/value'
+import { type HydraEvent, fromHydraUtxo } from './hydra'
+
+const entries = (utxos: Utxo[]): [string, TxOut][] => utxos.map((u) => [u.ref, u])
+
+/** Keeps track of what a head reports: whether it is open, past payments, and deposits on their way. */
+export class HeadMirror {
+  connected = false
+  headStatus = 'Unknown'
+  synced = true
+  stalled = false
+  parties = 0
+  history = new History()
+  private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
+
+  constructor(private readonly token: string) {}
+
+  /** The node replays everything on each connection, so start from nothing. */
+  reset() {
+    this.connected = true
+    this.history = new History()
+    this.pending.clear()
+  }
+
+  get problem(): string | undefined {
+    if (!this.connected) return 'The app has lost contact with the Hydra node'
+    if (this.headStatus !== 'Open') return 'The Hydra head is not open'
+    if (!this.synced) return 'The Hydra node is catching up with Cardano'
+    if (this.stalled) return 'The Hydra node has lost contact with the other operators'
+    return undefined
+  }
+
+  deposits(addresses: string[]): PendingDeposit[] {
+    return [...this.pending.values()].filter((d) => d.outs.some((o) => addresses.includes(o.address))).map(({ outs: _, ...d }) => d)
+  }
+
+  handle(e: HydraEvent) {
+    const time = e.timestamp ? Date.parse(e.timestamp) : Date.now()
+    const stage = (id: string, s: DepositStage) => {
+      const d = this.pending.get(id)
+      if (d) d.stage = s
+    }
+    switch (e.tag) {
+      case 'Greetings':
+        this.headStatus = e.headStatus
+        this.synced = e.chainSyncedStatus === 'InSync'
+        this.stalled = e.networkInfo?.broadcastStall != null
+        this.parties = 1 + (e.env?.otherParties?.length ?? 0)
+        if (e.snapshotUtxo) this.history.know(entries(fromHydraUtxo(e.snapshotUtxo)))
+        break
+      case 'HeadIsOpen':
+        this.headStatus = 'Open'
+        break
+      case 'HeadIsClosed':
+        this.headStatus = 'Closed'
+        break
+      case 'ReadyToFanout':
+        this.headStatus = 'FanoutPossible'
+        break
+      case 'HeadIsFinalized':
+        this.headStatus = 'Final'
+        break
+      case 'NodeSynced':
+        this.synced = true
+        break
+      case 'NodeUnsynced':
+        this.synced = false
+        break
+      case 'NetworkBroadcastStalled':
+        this.stalled = true
+        break
+      case 'NetworkBroadcastResumed':
+        this.stalled = false
+        break
+      case 'SnapshotConfirmed':
+        for (const tx of e.snapshot.confirmed) this.history.addTx(tx.cborHex, time)
+        break
+      case 'CommitRecorded': {
+        const outs = fromHydraUtxo(e.utxoToCommit)
+        const amount = outs.reduce((n, o) => n + amountOf(o.value, this.token), 0n)
+        this.pending.set(e.pendingDeposit, { id: e.pendingDeposit, stage: 'seen', amount, deadline: Date.parse(e.deadline), outs })
+        break
+      }
+      case 'DepositActivated':
+        stage(e.depositTxId, 'active')
+        break
+      case 'DepositExpired':
+        stage(e.depositTxId, 'expired')
+        break
+      case 'CommitApproved': {
+        // This event names the outputs, not the deposit.
+        const refs = Object.keys(e.utxoToCommit)
+        for (const d of this.pending.values()) if (d.outs.some((o) => refs.includes(o.ref))) d.stage = 'approved'
+        break
+      }
+      case 'CommitFinalized': {
+        const d = this.pending.get(e.depositTxId)
+        if (!d) break
+        this.pending.delete(d.id)
+        this.history.know(entries(d.outs))
+        this.history.add({ id: d.id, kind: 'deposit', time, from: [], to: d.outs })
+        break
+      }
+      case 'CommitRecovered':
+        this.pending.delete(e.recoveredTxId)
+        break
+      case 'DecommitFinalized': {
+        const outs = fromHydraUtxo(e.distributedUTxO)
+        if (outs[0]) this.history.add({ id: outs[0].ref.split('#')[0]!, kind: 'withdrawal', time, from: outs, to: [] })
+        break
+      }
+    }
+  }
+}

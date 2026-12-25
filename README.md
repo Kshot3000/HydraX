@@ -1,0 +1,67 @@
+# HydraX
+
+Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and without payment fees, through a [Hydra](https://github.com/cardano-scaling/hydra) head.
+
+**What works today**
+
+- Pay one person, or up to 20 at once, with a note
+- Get paid with a QR code or link that turns to “Paid” by itself
+- Add USDCx from a Cardano wallet, and withdraw all or part of it
+- Practice mode: the whole app with a simulated head and play money
+
+**Status:** early. It is tested against Cardano's reference transaction library and a stand-in for the Hydra node's API (message formats from hydra-node 2.5.0). It has not yet run against a real hydra-node or been audited. Use the preprod test network. What comes next is in [ROADMAP.md](ROADMAP.md).
+
+## Try it
+
+You need Node.js 22 or later.
+
+```shell
+npm install
+npm run build
+npm start          # http://127.0.0.1:8787
+```
+
+Without a Hydra node you can still choose “Try it with play money first”. `npm run build:practice` makes a single page of just that, in `dist-practice/`.
+
+## Connect a Hydra head
+
+1. Run a `hydra-node` on preprod with an open head. Hydra's [tutorial](https://hydra.family/head-protocol/docs/tutorial) shows how. Keep its zero-fee ledger parameters.
+2. Copy `.env.example` to `.env` and set `HYDRA_API` to the node's address.
+3. Run `npm start`, and connect a wallet that is set to preprod.
+
+Never expose the hydra-node's own API to the internet, because anyone who reaches it can close the head. The HydraX server passes on only balances, payments, deposits and withdrawals.
+
+Your Hydra node's wallet pays the Cardano fees for deposits and withdrawals, so keep ada in it. `MIN_DEPOSIT` and per-visitor limits keep that in check. Behind a reverse proxy, all visitors share one address and so one limit.
+
+## How it works
+
+```
+browser + wallet  ──►  HydraX server  ──►  hydra-node  ◄──►  other operators' nodes
+ builds and signs       checks, relays,      the head             each approves
+ every transaction      keeps history        itself               every change
+```
+
+| Folder | What is in it |
+| --- | --- |
+| `src/core` | Transactions, payments, history and the simulated head. Runs in the browser and on the server. |
+| `src/app` | The website |
+| `server` | The server between the website and the Hydra node |
+| `test` | Tests |
+
+Facts worth knowing before you rely on it:
+
+- **Who can take the money.** Every head operator must approve each change, so balances are safe while at least one operator is honest. A single-operator head means trusting that operator completely.
+- **Ada travels with every payment.** Cardano requires about 1.2 ada in every output that holds a token, and Hydra keeps that rule. The recipient keeps the ada.
+- **Deposits take a little over an hour** with Hydra's standard settings. Withdrawals take a Cardano transaction.
+- **Mainnet is off** unless you set `ALLOW_MAINNET=yes`.
+
+USDCx token ids come from [Circle's list](https://developers.circle.com/xreserve/references/supported-blockchains-and-domains).
+
+## Develop
+
+```shell
+npm run dev:server   # the server, restarting on changes
+npm run dev          # the website, at http://localhost:5173
+npm test
+npm run typecheck
+```

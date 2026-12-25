@@ -1,0 +1,108 @@
+import { expect, test } from 'vitest'
+import { newRequest, paymentNote, readRequest, requestLink, showNote } from '../src/app/request'
+import { balance, buildPayment, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
+import { PracticeHead } from '../src/core/practiceHead'
+import { buildTx } from '../src/core/tx'
+import { type TxOut, addValues, isZero, subtract } from '../src/core/value'
+import { person, rules, token, utxo } from './helpers'
+
+const alice = person(1)
+const bob = person(2)
+const carol = person(3)
+const sum = (outs: TxOut[]) => addValues(...outs.map((o) => o.value))
+
+async function headWith(ada: bigint, usdcx: bigint) {
+  const head = new PracticeHead(1)
+  head.give(alice.address, 'head', { lovelace: ada, [token]: usdcx })
+  return head
+}
+
+test('pays several people at once and nothing is lost', async () => {
+  const head = await headWith(10_000_000n, 100_000_000n)
+  const tx = buildPayment(await head.utxos([alice.address]), [{ address: bob.address, amount: 30_000_000n }, { address: carol.address, amount: 1n }], alice.address, rules)
+  expect(isZero(subtract(sum(tx.inputs), sum(tx.outputs)))).toBe(true)
+  expect(await head.pay(alice.sign(tx.hex))).toBe(true)
+  expect(balance(await head.utxos([bob.address]), token)).toBe(30_000_000n)
+  expect(balance(await head.utxos([alice.address]), token)).toBe(69_999_999n)
+  const [seen] = await head.activity([alice.address])
+  expect(seen).toMatchObject({ amount: -30_000_001n, others: [bob.address, carol.address] })
+  expect((await head.activity([bob.address]))[0]).toMatchObject({ amount: 30_000_000n, others: [alice.address] })
+})
+
+test('a whole balance can be paid, and leftover ada goes with it', async () => {
+  const head = await headWith(1_900_000n, 5_000_000n)
+  const tx = buildPayment(await head.utxos([alice.address]), [{ address: bob.address, amount: 5_000_000n }], alice.address, rules)
+  expect(tx.outputs).toHaveLength(1)
+  await head.pay(alice.sign(tx.hex))
+  expect(await head.utxos([alice.address])).toEqual([])
+})
+
+test('explains what is missing', () => {
+  const pay = (ada: bigint, amount: bigint) => () => buildPayment([utxo(alice.address, { lovelace: ada, [token]: 10_000_000n })], [{ address: bob.address, amount }], alice.address, rules)
+  expect(pay(9_000_000n, 12_500_000n)).toThrow('You need 2.50 more USDCx')
+  expect(pay(1_200_000n, 4_000_000n)).toThrow(/more ada/)
+  expect(pay(9_000_000n, 0n)).toThrow(/above zero/)
+})
+
+test('a forged, unsigned, repeated or unbalanced payment is refused', async () => {
+  const head = await headWith(10_000_000n, 100_000_000n)
+  const mine = await head.utxos([alice.address])
+  const tx = buildPayment(mine, [{ address: bob.address, amount: 1_000_000n }], alice.address, rules)
+  await expect(head.pay(tx.hex)).rejects.toThrow('Missing signature')
+  await expect(head.pay(bob.sign(tx.hex))).rejects.toThrow('Missing signature')
+  const greedy = buildTx(mine, [{ address: alice.address, value: { lovelace: 10_000_000n, [token]: 100_000_001n } }])
+  await expect(head.pay(alice.sign(greedy.hex))).rejects.toThrow('add up')
+  await head.pay(alice.sign(tx.hex))
+  await expect(head.pay(alice.sign(tx.hex))).rejects.toThrow('already spent')
+})
+
+test('withdraws part of a balance', async () => {
+  const head = await headWith(10_000_000n, 100_000_000n)
+  const { split, output } = buildSplit(await head.utxos([alice.address]), 40_000_000n, alice.address, rules)
+  await head.pay(alice.sign(split!.hex))
+  await head.withdraw(alice.sign(buildWithdrawal(output, alice.address).hex))
+  await new Promise((r) => setTimeout(r, 20))
+  expect(balance(head.cardanoUtxos([alice.address]), token)).toBe(40_000_000n)
+  expect(balance(await head.utxos([alice.address]), token)).toBe(60_000_000n)
+  const activity = await head.activity([alice.address])
+  expect(activity).toHaveLength(1)
+  expect(activity[0]).toMatchObject({ kind: 'withdrawal', amount: -40_000_000n })
+  // An output of exactly the right size needs no split.
+  expect(buildSplit(await head.utxos([alice.address]), 60_000_000n, alice.address, rules).split).toBeNull()
+})
+
+test('deposits arrive in the head, with change left on Cardano', async () => {
+  const head = new PracticeHead(1)
+  head.give(alice.address, 'cardano', { lovelace: 20_000_000n, [token]: 50_000_000n })
+  const mine = head.cardanoUtxos([alice.address])
+  const plan = planDeposit(mine, 20_000_000n, 5_000_000n, alice.address, rules)
+  const draft = await head.draftDeposit(plan)
+  checkDraft(draft, plan, mine.map((u) => u.ref))
+  await head.submitDeposit(alice.sign(draft))
+  expect(await head.deposits([alice.address])).toHaveLength(1)
+  await new Promise((r) => setTimeout(r, 40))
+  expect((await head.utxos([alice.address]))[0]!.value).toEqual({ lovelace: 5_000_000n, [token]: 20_000_000n })
+  expect(head.cardanoUtxos([alice.address])[0]!.value).toEqual({ lovelace: 15_000_000n, [token]: 30_000_000n })
+})
+
+test('a deposit draft that takes too much is not signed', () => {
+  const mine = [utxo(alice.address, { lovelace: 20_000_000n, [token]: 50_000_000n }), utxo(alice.address, { lovelace: 30_000_000n })]
+  const plan = planDeposit(mine, 20_000_000n, 5_000_000n, alice.address, rules)
+  const refs = mine.map((u) => u.ref)
+  const script = carol.address
+  const change = { address: alice.address, value: subtract(mine[0]!.value, plan.deposit.value) }
+  const deposit = { address: script, value: plan.deposit.value }
+  expect(() => checkDraft(buildTx(plan.inputs, [deposit, change]).hex, plan, refs)).not.toThrow()
+  expect(() => checkDraft(buildTx(plan.inputs, [deposit]).hex, plan, refs)).toThrow(/nothing was signed/)
+  expect(() => checkDraft(buildTx(mine, [deposit, change]).hex, plan, refs)).toThrow(/nothing was signed/)
+})
+
+test('payment links carry the request, and damaged ones are refused', () => {
+  const r = newRequest(alice.address, 12_500_000n, 'Table 4 & tip')
+  const hash = new URL(requestLink(r, 'https://example.com/')).hash
+  expect(readRequest(hash, 'preprod')).toEqual(r)
+  expect(showNote(paymentNote(r))).toBe('Table 4 & tip')
+  expect(readRequest('#pay', 'preprod')).toBeNull()
+  expect(() => readRequest(hash, 'mainnet')).toThrow(/test network/)
+  expect(() => readRequest(hash.replace('12.5', '-3'), 'preprod')).toThrow()
+})

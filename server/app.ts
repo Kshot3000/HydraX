@@ -1,0 +1,229 @@
+import { readFile } from 'node:fs/promises'
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
+import { extname, join, normalize } from 'node:path'
+import { type Status, readOut, toJson } from '../src/core/api'
+import { type Network, USDCX, checkAddress } from '../src/core/network'
+import { decodeTx } from '../src/core/tx'
+import { type Utxo, amountOf } from '../src/core/value'
+import { HydraError, HydraNode } from './hydra'
+import { HeadMirror } from './mirror'
+
+export interface Config {
+  hydraUrl: string
+  network: Network
+  /** The smallest USDCx deposit. The operator pays Cardano fees for each one. */
+  minDeposit: bigint
+  staticDir?: string
+}
+
+class BadRequest extends Error {}
+
+const MAX_BODY = 128 * 1024
+const DRAFT_LIFETIME = 15 * 60_000
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+
+export function createApp(config: Config): { server: Server; stop: () => void } {
+  const token = USDCX[config.network]
+  const node = new HydraNode(config.hydraUrl.replace(/\/$/, ''))
+  const mirror = new HeadMirror(token)
+  const streams = new Set<ServerResponse>()
+  const drafts = new Map<string, number>()
+  const limits = new RateLimits()
+  let coinsPerByte: bigint | undefined
+  let utxos: Promise<Utxo[]> | undefined
+
+  let notify: NodeJS.Timeout | undefined
+  const changed = () => {
+    utxos = undefined
+    notify ??= setTimeout(() => {
+      notify = undefined
+      for (const s of streams) s.write('data: changed\n\n')
+    }, 30)
+  }
+  const unfollow = node.follow({
+    connected: () => mirror.reset(),
+    event: (e) => {
+      mirror.handle(e)
+      changed()
+    },
+    lost: () => {
+      mirror.connected = false
+      changed()
+    },
+  })
+
+  const currentUtxos = () => {
+    if (!utxos) {
+      const mine = node.utxo()
+      utxos = mine
+      mine.catch(() => {
+        if (utxos === mine) utxos = undefined
+      })
+    }
+    return utxos
+  }
+
+  const addressesOf = (url: URL) => {
+    const list = (url.searchParams.get('addresses') ?? '').split(',').filter(Boolean)
+    if (!list.length || list.length > 50) throw new BadRequest('Give between 1 and 50 addresses')
+    return list.map((a) => userInput(() => checkAddress(a, config.network)))
+  }
+
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
+    const route = `${req.method} ${url.pathname.slice(4)}`
+    const who = req.socket.remoteAddress ?? ''
+    if (req.method === 'POST') limits.use(`post ${who}`, 60)
+
+    switch (route) {
+      case 'GET /status': {
+        if (!mirror.problem) coinsPerByte ??= await node.coinsPerByte()
+        const status: Status = {
+          mode: 'live',
+          network: config.network,
+          ready: !mirror.problem,
+          problem: mirror.problem,
+          parties: mirror.parties,
+          coinsPerByte: coinsPerByte ?? 4310n,
+        }
+        return status
+      }
+      case 'GET /utxos': {
+        const mine = new Set(addressesOf(url))
+        return (await currentUtxos()).filter((u) => mine.has(u.address))
+      }
+      case 'GET /activity':
+        return mirror.history.view(addressesOf(url), token)
+      case 'GET /deposits':
+        return mirror.deposits(addressesOf(url))
+      case 'GET /events': {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' })
+        res.write(': connected\n\n')
+        streams.add(res)
+        res.on('close', () => streams.delete(res))
+        return undefined
+      }
+      case 'POST /pay':
+        return { confirmed: await node.submit(txFrom(await readBody(req))) }
+      case 'POST /withdraw':
+        limits.use(`cardano ${who}`, 6)
+        await node.decommit(txFrom(await readBody(req)))
+        return {}
+      case 'POST /deposit/draft': {
+        // Every draft can cost the operator a Cardano fee, so these are limited more tightly.
+        limits.use(`cardano ${who}`, 6)
+        const { plan, blueprint, inputs, deposit } = await readDeposit(req)
+        if (amountOf(deposit!.value, token) < config.minDeposit) throw new BadRequest(`The smallest deposit is ${Number(config.minDeposit) / 1e6} USDCx`)
+        const hex = await node.draftDeposit({ ...plan.blueprint, hex: blueprint }, inputs, checkAddress(plan.changeAddress, config.network))
+        for (const [id, expires] of drafts) if (expires < Date.now()) drafts.delete(id)
+        drafts.set(decodeTx(hex).txId, Date.now() + DRAFT_LIFETIME)
+        return { cborHex: hex }
+      }
+      case 'POST /deposit/submit': {
+        const hex = txFrom(await readBody(req))
+        // Only relay deposits drafted here, not any Cardano transaction.
+        if ((drafts.get(decodeTx(hex).txId) ?? 0) < Date.now()) throw new BadRequest('This deposit has expired. Start it again.')
+        await node.submitToCardano(hex)
+        return {}
+      }
+      case 'POST /deposit/recover': {
+        limits.use(`cardano ${who}`, 6)
+        const { id } = await readBody(req)
+        if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new BadRequest('Unknown deposit')
+        await node.recover(id)
+        return {}
+      }
+    }
+    res.statusCode = 404
+    return { error: 'Not found' }
+  }
+
+  async function readDeposit(req: IncomingMessage) {
+    const plan = await readBody(req)
+    return userInput(() => {
+      const blueprint = txFrom({ cborHex: plan.blueprint?.hex })
+      const tx = decodeTx(blueprint)
+      const inputs = (plan.inputs as Utxo[]).map(readOut).map(({ ref, address, value }) => ({ ref, address: checkAddress(address, config.network), value }))
+      if (tx.outputs.length !== 1 || inputs.length !== tx.inputs.length || !inputs.every((u) => tx.inputs.includes(u.ref))) throw new Error('Badly formed deposit')
+      return { plan, blueprint, inputs, deposit: tx.outputs[0] }
+    })
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('referrer-policy', 'no-referrer')
+    res.setHeader('x-frame-options', 'DENY')
+    try {
+      if (!url.pathname.startsWith('/api/')) return await serveFile(config.staticDir, url.pathname, res)
+      const out = await api(req, res, url)
+      if (out !== undefined) res.setHeader('content-type', 'application/json').end(toJson(out))
+    } catch (e) {
+      const status = e instanceof HydraError ? e.status : e instanceof TooMany ? 429 : e instanceof BadRequest ? 400 : 500
+      if (status === 500) console.error(e)
+      if (res.headersSent) return void res.end()
+      res.writeHead(status, { 'content-type': 'application/json' }).end(toJson({ error: status === 500 ? 'Something went wrong on the server' : (e as Error).message }))
+    }
+  })
+
+  return {
+    server,
+    stop: () => {
+      unfollow()
+      clearTimeout(notify)
+      for (const s of streams) s.end()
+      server.close()
+    },
+  }
+}
+
+function userInput<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (e) {
+    throw new BadRequest(e instanceof TypeError ? 'Badly formed request' : (e as Error).message)
+  }
+}
+
+function txFrom(body: any): string {
+  const hex = body?.cborHex
+  if (typeof hex !== 'string') throw new BadRequest('Missing transaction')
+  userInput(() => decodeTx(hex))
+  return hex
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  const parts: Buffer[] = []
+  let size = 0
+  for await (const part of req) {
+    if ((size += part.length) > MAX_BODY) throw new BadRequest('Request too large')
+    parts.push(part)
+  }
+  return userInput(() => {
+    const body = JSON.parse(Buffer.concat(parts).toString())
+    if (typeof body !== 'object' || !body) throw new Error('Badly formed request')
+    return body
+  })
+}
+
+async function serveFile(dir: string | undefined, path: string, res: ServerResponse) {
+  const file = dir && join(dir, normalize(path === '/' ? '/index.html' : path))
+  try {
+    const data = await readFile(file!)
+    res.writeHead(200, { 'content-type': TYPES[extname(file!)] ?? 'application/octet-stream' }).end(data)
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
+  }
+}
+
+class TooMany extends Error {}
+
+class RateLimits {
+  private counts = new Map<string, { n: number; until: number }>()
+  use(key: string, perMinute: number) {
+    const now = Date.now()
+    if (this.counts.size > 10_000) for (const [k, c] of this.counts) if (c.until < now) this.counts.delete(k)
+    let c = this.counts.get(key)
+    if (!c || c.until < now) this.counts.set(key, (c = { n: 0, until: now + 60_000 }))
+    if (++c.n > perMinute) throw new TooMany('Too many requests. Wait a minute and try again.')
+  }
+}

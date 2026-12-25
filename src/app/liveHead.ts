@@ -1,0 +1,39 @@
+import { type Head, type PendingDeposit, type Status, readOut, toJson } from '../core/api'
+import type { Activity } from '../core/ledger'
+import type { Utxo } from '../core/value'
+
+async function call(path: string, body?: unknown) {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, body === undefined ? undefined : { method: 'POST', body: toJson(body) })
+  } catch {
+    throw new Error('Could not reach the HydraX server')
+  }
+  const data = await res.json().catch(() => ({ error: 'The HydraX server is not answering properly' }))
+  if (!res.ok || data.error) throw new Error(data.error ?? 'Something went wrong')
+  return data
+}
+
+const query = (addresses: string[]) => `?addresses=${addresses.join(',')}`
+
+/** A real Hydra head, reached through the HydraX server. */
+export const liveHead: Head = {
+  async status() {
+    const s = await call('/status')
+    return { ...s, coinsPerByte: BigInt(s.coinsPerByte) } as Status
+  },
+  utxos: async (a) => ((await call('/utxos' + query(a))) as Utxo[]).map(readOut),
+  activity: async (a) => ((await call('/activity' + query(a))) as Activity[]).map((x) => ({ ...x, amount: BigInt(x.amount), lovelace: BigInt(x.lovelace) })),
+  deposits: async (a) => ((await call('/deposits' + query(a))) as PendingDeposit[]).map((x) => ({ ...x, amount: BigInt(x.amount) })),
+  pay: async (cborHex) => (await call('/pay', { cborHex })).confirmed,
+  withdraw: (cborHex) => call('/withdraw', { cborHex }),
+  draftDeposit: async (plan) => (await call('/deposit/draft', plan)).cborHex,
+  submitDeposit: (cborHex) => call('/deposit/submit', { cborHex }),
+  recoverDeposit: (id) => call('/deposit/recover', { id }),
+  onChange(listener) {
+    const events = new EventSource('/api/events')
+    events.onmessage = listener
+    events.onopen = listener // catches up after a lost connection
+    return () => events.close()
+  },
+}

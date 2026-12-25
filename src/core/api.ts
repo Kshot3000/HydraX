@@ -1,0 +1,44 @@
+import type { Activity } from './ledger'
+import type { DepositPlan } from './payments'
+import type { Network } from './network'
+import type { TxOut, Utxo, Value } from './value'
+
+export interface Status {
+  mode: 'live' | 'practice'
+  network: Network
+  /** Whether payments can be made now, and if not, why. */
+  ready: boolean
+  problem?: string
+  parties: number
+  coinsPerByte: bigint
+}
+
+export type DepositStage = 'seen' | 'active' | 'approved' | 'expired'
+export interface PendingDeposit {
+  id: string
+  stage: DepositStage
+  amount: bigint
+  /** When it can be recovered if the head never takes it. */
+  deadline: number
+}
+
+/** What the app needs from a Hydra head, whether real or simulated. */
+export interface Head {
+  status(): Promise<Status>
+  utxos(addresses: string[]): Promise<Utxo[]>
+  activity(addresses: string[]): Promise<Activity[]>
+  deposits(addresses: string[]): Promise<PendingDeposit[]>
+  /** Resolves with false when the payment was accepted but isn't confirmed yet. */
+  pay(txHex: string): Promise<boolean>
+  withdraw(txHex: string): Promise<void>
+  draftDeposit(plan: DepositPlan): Promise<string>
+  submitDeposit(txHex: string): Promise<void>
+  recoverDeposit(id: string): Promise<void>
+  onChange(listener: () => void): () => void
+}
+
+// JSON with whole numbers kept exact: bigints travel as strings between the app and its server.
+export const toJson = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x))
+
+export const readValue = (v: Record<string, string>): Value => Object.fromEntries(Object.entries(v).map(([u, n]) => [u, BigInt(n)]))
+export const readOut = <T extends TxOut>(o: T): T => ({ ...o, value: readValue(o.value as unknown as Record<string, string>) })
