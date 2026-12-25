@@ -65,6 +65,8 @@ export class History {
     if (this.entries.length > this.limit) this.seen.delete(this.entries.shift()!.id)
   }
 
+  has = (id: string) => this.seen.has(id)
+
   view(addresses: string[], token: string, max = 50): Activity[] {
     const mine = new Set(addresses)
     const out: Activity[] = []

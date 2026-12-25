@@ -4,7 +4,7 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 ## Next
 
-1. **Run against a real hydra-node.** Use offline mode (2.5.0) with test funds: pay, read history, reconnect. Add it as a repeatable script. Blocked in the build environment until it can download the hydra-node image from `ghcr.io` (its files are on `pkg-containers.githubusercontent.com`).
+1. **Deposits and withdrawals on a local Cardano network.** Extend `npm run test:node` with a private cardano-node, as in Hydra's own demo, so that both settle for real. Show a withdrawal that is still on its way in the app.
 2. **Checkout for shops.** A small API so that a web shop can create a payment request and ask whether it was paid, with an embeddable button.
 3. **Payouts from a file.** Paste or upload a list of addresses and amounts (payroll, refunds), review it, pay in batches.
 4. **Address book.** Saved names for the people you pay, kept in the browser.
@@ -21,6 +21,11 @@ The topmost item that can be done now comes next. Move finished items to “Done
 - Preprod test with real wallets (Lace, Eternl and others). Some wallets may refuse to sign for money they can't see on Cardano.
 - Before mainnet: a security review, several independent operators, and legal advice on running a payment service.
 
+## Ground rules
+
+- HydraX is open source under Apache 2.0. Only add dependencies with a compatible open source license.
+
 ## Done
 
+- Payments, balances and history tested on a real hydra-node
 - Payments to one or many, payment requests with QR codes, deposits, withdrawals, practice mode

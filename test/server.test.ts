@@ -42,7 +42,7 @@ beforeAll(async () => {
   sockets.on('connection', (s) => s.send(writeHydra(greetings)))
   const hydraUrl = await listen(node)
   calls = []
-  app = createApp({ hydraUrl, network: 'preprod', minDeposit: 1_000_000n })
+  app = createApp({ hydraUrl, network: 'preprod', minDeposit: 1_000_000n, confirmTimeoutMs: 300 })
   base = await listen(app.server)
   await vi.waitFor(async () => expect((await get('/api/status')).ready).toBe(true))
 })
@@ -75,6 +75,10 @@ test('passes payments to the head and explains refusals', async () => {
   expect(calls.find((c) => c.route === 'POST /transaction')!.body.cborHex).toBe(tx)
   answer['POST /transaction'] = { status: 202, body: { tag: 'SubmitTxSubmitted' } }
   expect((await post('/api/pay', { cborHex: tx })).body).toEqual({ confirmed: false })
+  // The usual case: the node accepts first, and confirms a moment later.
+  const later = alice.sign(buildPayment(ledger.slice(0, 1), [{ address: bob.address, amount: 2n }], alice.address, rules).hex)
+  setTimeout(() => emit({ tag: 'SnapshotConfirmed', snapshot: { confirmed: [{ cborHex: later }] } }), 100)
+  expect((await post('/api/pay', { cborHex: later })).body).toEqual({ confirmed: true })
   answer['POST /transaction'] = { status: 400, body: { tag: 'SubmitTxInvalid', validationError: 'BadInputsUTxO' } }
   expect(await post('/api/pay', { cborHex: tx })).toMatchObject({ status: 400, body: { error: expect.stringMatching(/already spent/) } })
 

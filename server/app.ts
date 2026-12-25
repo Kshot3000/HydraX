@@ -14,6 +14,8 @@ export interface Config {
   /** The smallest USDCx deposit. The operator pays Cardano fees for each one. */
   minDeposit: bigint
   staticDir?: string
+  /** How long to wait for a payment to be confirmed before saying that it isn't yet. */
+  confirmTimeoutMs?: number
 }
 
 class BadRequest extends Error {}
@@ -102,8 +104,11 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         res.on('close', () => streams.delete(res))
         return undefined
       }
-      case 'POST /pay':
-        return { confirmed: await node.submit(txFrom(await readBody(req))) }
+      case 'POST /pay': {
+        const hex = txFrom(await readBody(req))
+        const confirmed = (await node.submit(hex)) || (await mirror.confirmed(decodeTx(hex).txId, config.confirmTimeoutMs ?? 15_000))
+        return { confirmed }
+      }
       case 'POST /withdraw':
         limits.use(`cardano ${who}`, 6)
         await node.decommit(txFrom(await readBody(req)))

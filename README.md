@@ -9,7 +9,7 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 - Add USDCx from a Cardano wallet, and withdraw all or part of it
 - Practice mode: the whole app with a simulated head and play money
 
-**Status:** early. It is tested against Cardano's reference transaction library and a stand-in for the Hydra node's API (message formats from hydra-node 2.5.0). It has not yet run against a real hydra-node or been audited. Use the preprod test network. What comes next is in [ROADMAP.md](ROADMAP.md).
+**Status:** early. Payments, balances and history are tested on a real hydra-node (2.5.0, offline mode). Deposits and the last step of withdrawals, which settle on Cardano, are so far tested only against a stand-in. Nothing has been audited. Use the preprod test network. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## Try it
 
@@ -64,4 +64,9 @@ npm run dev:server   # the server, restarting on changes
 npm run dev          # the website, at http://localhost:5173
 npm test
 npm run typecheck
+npm run test:node    # the same server on a real hydra-node, needs Docker
 ```
+
+## License
+
+[Apache 2.0](LICENSE). Everything HydraX depends on is open source too.

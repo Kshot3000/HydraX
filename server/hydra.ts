@@ -84,6 +84,7 @@ export class HydraNode {
 
   utxo = async (): Promise<Utxo[]> => fromHydraUtxo((await this.call('GET', '/snapshot/utxo')).body)
   coinsPerByte = async (): Promise<bigint> => (await this.call('GET', '/protocol-parameters')).body.utxoCostPerByte
+  /** The node usually answers as soon as a payment is valid, so false means “accepted, not confirmed yet”. */
   submit = async (txHex: string): Promise<boolean> => (await this.call('POST', '/transaction', envelope(txHex))).status === 200
   /** Withdrawals settle on Cardano, so this only waits long enough to hear about a refusal. */
   decommit = async (txHex: string) => void (await this.call('POST', '/decommit', envelope(txHex), 8_000))
@@ -130,7 +131,11 @@ function describe(body: any): string {
   const tag = body?.tag
   if (tag === 'DepositTooLow') return `This deposit needs at least ${Number(body.minimumValue) / 1e6} ada with it. Raise the ada amount and try again.`
   if (tag === 'DepositTooLarge') return 'This deposit is too large to be accepted. Try a smaller one.'
-  if (tag === 'SubmitTxInvalid') return /BadInputs|inputs/i.test(body.validationError) ? 'That money was already spent. Refresh and try again.' : 'Hydra rejected this payment'
+  if (tag === 'SubmitTxInvalid') {
+    if (/already holds/.test(body.validationError)) return 'This payment was already made'
+    if (/BadInputs/.test(body.validationError)) return 'That money was already spent. Refresh and try again.'
+    return 'Hydra rejected this payment'
+  }
   if (tag === 'SubmitTxRejected') return 'The Hydra node is catching up. Try again shortly.'
   if (typeof body === 'string' && body.length < 200) return body
   return `The Hydra node refused this${tag ? ` (${tag})` : ''}`

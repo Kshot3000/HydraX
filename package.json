@@ -2,6 +2,8 @@
   "name": "hydrax",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": "github:Kshot3000/HydraX",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -13,6 +15,7 @@
     "build:practice": "vite build --mode practice",
     "start": "tsx --env-file-if-exists=.env server/main.ts",
     "test": "vitest run",
+    "test:node": "vitest run --mode node",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

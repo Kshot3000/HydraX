@@ -1,0 +1,95 @@
+// Runs the server against a real hydra-node in offline mode: a real head ledger, without Cardano.
+// Needs Docker. Start it with `npm run test:node`.
+import { execFileSync } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdtempSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { createApp } from '../../server/app'
+import { toHydraUtxo, writeHydra } from '../../server/hydra'
+import { type Status, readOut } from '../../src/core/api'
+import { buildPayment, buildSplit, buildWithdrawal } from '../../src/core/payments'
+import { buildTx, minLovelace } from '../../src/core/tx'
+import type { Utxo } from '../../src/core/value'
+import { person, rules, token, utxo } from '../helpers'
+
+const IMAGE = 'ghcr.io/cardano-scaling/hydra-node:2.5.0'
+const NAME = `hydrax-test-${process.pid}`
+const PORT = 14001
+const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const alice = person(1)
+const bob = person(2)
+let app: ReturnType<typeof createApp>
+let base: string
+
+const get = async (path: string) => (await fetch(base + path)).json()
+const post = async (path: string, cborHex: string) => (await fetch(base + path, { method: 'POST', body: JSON.stringify({ cborHex }) })).json()
+const money = async (address: string): Promise<Utxo[]> => (await get(`/api/utxos?addresses=${address}`)).map(readOut)
+const held = async (address: string) => (await money(address)).reduce((n, u) => n + (u.value[token] ?? 0n), 0n)
+const ready = () => vi.waitFor(async () => expect((await get('/api/status')) as Status).toMatchObject({ ready: true }), { timeout: 30_000, interval: 200 })
+
+beforeAll(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hydrax-node-'))
+  chmodSync(dir, 0o777)
+  writeFileSync(join(dir, 'utxo.json'), writeHydra(toHydraUtxo([utxo(alice.address, { lovelace: 20_000_000n, [token]: 100_000_000n })])))
+  copyFileSync(new URL('protocol-parameters.json', import.meta.url), join(dir, 'pp.json'))
+  docker('run', '--rm', '-v', `${dir}:/data`, IMAGE, 'gen-hydra-key', '--output-file', '/data/hydra')
+  docker('run', '-d', '--name', NAME, '-p', `127.0.0.1:${PORT}:4001`, '-v', `${dir}:/data`, IMAGE,
+    '--offline-head-seed', '0001', '--initial-utxo', '/data/utxo.json', '--hydra-signing-key', '/data/hydra.sk',
+    '--ledger-protocol-parameters', '/data/pp.json', '--persistence-dir', '/data/state', '--api-host', '0.0.0.0', '--api-port', '4001')
+  app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n })
+  await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
+  base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
+  await ready()
+  await vi.waitFor(async () => expect(await held(alice.address)).toBe(100_000_000n), { timeout: 30_000, interval: 200 })
+}, 90_000)
+
+afterAll(() => {
+  app?.stop()
+  try {
+    docker('rm', '-f', NAME)
+  } catch {}
+})
+
+test('the node accepts a payment, and both sides see it', async () => {
+  const tx = buildPayment(await money(alice.address), [{ address: bob.address, amount: 25_000_000n }], alice.address, rules, 'Lunch')
+  expect(await post('/api/pay', alice.sign(tx.hex))).toEqual({ confirmed: true })
+  await vi.waitFor(async () => {
+    expect(await held(bob.address)).toBe(25_000_000n)
+    expect(await held(alice.address)).toBe(75_000_000n)
+    expect((await get(`/api/activity?addresses=${bob.address}`))[0]).toMatchObject({ amount: '25000000', note: 'Lunch', others: [alice.address] })
+  })
+})
+
+test('the node agrees with the app about the least ada, and refuses bad payments', async () => {
+  const mine = await money(alice.address)
+  const pay = (lovelace: bigint) => {
+    const out = { address: bob.address, value: { lovelace, [token]: 1_000_000n } }
+    const total = mine.reduce((n, u) => ({ l: n.l + u.value.lovelace!, t: n.t + (u.value[token] ?? 0n) }), { l: 0n, t: 0n })
+    return buildTx(mine, [out, { address: alice.address, value: { lovelace: total.l - lovelace, [token]: total.t - 1_000_000n } }])
+  }
+  const least = minLovelace({ address: bob.address, value: { lovelace: 0n, [token]: 1_000_000n } }, rules.coinsPerByte)
+  expect((await post('/api/pay', alice.sign(pay(least - 1n).hex))).error).toBeTruthy()
+  expect((await post('/api/pay', bob.sign(pay(least).hex))).error).toBeTruthy()
+  const good = alice.sign(pay(least).hex)
+  expect(await post('/api/pay', good)).toEqual({ confirmed: true })
+  expect((await post('/api/pay', good)).error).toMatch(/already made/)
+})
+
+// Offline mode has no Cardano to settle on, so this ends once the operators have approved the withdrawal.
+test('a withdrawal leaves the head', async () => {
+  const before = await held(alice.address)
+  const { split, output } = buildSplit(await money(alice.address), 10_000_000n, alice.address, rules)
+  if (split) expect(await post('/api/pay', alice.sign(split.hex))).toEqual({ confirmed: true })
+  expect(await post('/api/withdraw', alice.sign(buildWithdrawal(output, alice.address).hex))).toEqual({})
+  await vi.waitFor(async () => expect(await held(alice.address)).toBe(before - 10_000_000n))
+}, 30_000)
+
+test('history survives a restart of the node, without duplicates', async () => {
+  const path = `/api/activity?addresses=${alice.address},${bob.address}`
+  const before = await get(path)
+  docker('restart', '-t', '5', NAME)
+  await ready()
+  await vi.waitFor(async () => expect(await get(path)).toEqual(before), { timeout: 20_000, interval: 200 })
+}, 60_000)

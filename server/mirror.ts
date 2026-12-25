@@ -14,6 +14,7 @@ export class HeadMirror {
   parties = 0
   history = new History()
   private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
+  private waiting = new Map<string, Set<() => void>>()
 
   constructor(private readonly token: string) {}
 
@@ -30,6 +31,24 @@ export class HeadMirror {
     if (!this.synced) return 'The Hydra node is catching up with Cardano'
     if (this.stalled) return 'The Hydra node has lost contact with the other operators'
     return undefined
+  }
+
+  /** Waits for a payment to be confirmed by every operator. Resolves with false if that takes too long. */
+  confirmed(txId: string, timeoutMs: number): Promise<boolean> {
+    if (this.history.has(txId)) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const waiters = this.waiting.get(txId) ?? new Set()
+      this.waiting.set(txId, waiters)
+      const finish = (ok: boolean) => {
+        clearTimeout(timer)
+        waiters.delete(seen)
+        if (!waiters.size) this.waiting.delete(txId)
+        resolve(ok)
+      }
+      const seen = () => finish(true)
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      waiters.add(seen)
+    })
   }
 
   deposits(addresses: string[]): PendingDeposit[] {
@@ -75,7 +94,10 @@ export class HeadMirror {
         this.stalled = false
         break
       case 'SnapshotConfirmed':
-        for (const tx of e.snapshot.confirmed) this.history.addTx(tx.cborHex, time)
+        for (const tx of e.snapshot.confirmed) {
+          const { txId } = this.history.addTx(tx.cborHex, time)
+          for (const seen of [...(this.waiting.get(txId) ?? [])]) seen()
+        }
         break
       case 'CommitRecorded': {
         const outs = fromHydraUtxo(e.utxoToCommit)
