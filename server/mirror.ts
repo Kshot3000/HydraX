@@ -16,6 +16,8 @@ export class HeadMirror {
   history = new History()
   private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
   private withdrawals = new Map<string, string>()
+  /** Withdrawals refused because the head was settling something else. */
+  readonly busyFor = new Set<string>()
   private waiting = new Map<string, Set<() => void>>()
 
   constructor(private readonly token: string) {}
@@ -139,9 +141,14 @@ export class HeadMirror {
       case 'DecommitRequested':
         this.withdrawals.set(decodeTx(e.decommitTx.cborHex).txId, e.decommitTx.cborHex)
         break
-      case 'DecommitInvalid':
-        this.withdrawals.delete(decodeTx(e.decommitTx.cborHex).txId)
+      case 'DecommitInvalid': {
+        const { txId } = decodeTx(e.decommitTx.cborHex)
+        const why = e.decommitInvalidReason
+        if (why?.tag === 'DecommitAlreadyInFlight' || why?.tag === 'DepositInFlight') this.busyFor.add(txId)
+        // Asking twice for the same withdrawal doesn't cancel the first one.
+        if (why?.otherDecommitTxId !== txId) this.withdrawals.delete(txId)
         break
+      }
       case 'DecommitApproved': {
         // The request says whose money this was, which matters when it goes to someone else.
         const tx = this.withdrawals.get(e.decommitTxId)

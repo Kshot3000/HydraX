@@ -1,4 +1,5 @@
 import { toJson } from '../core/api'
+import type { Payout } from '../core/payout'
 import type { PaymentRequest } from './paymentLink'
 
 // Conveniences kept in this browser. Everything still works when storage is refused, as in private windows.
@@ -33,6 +34,23 @@ export interface Till {
 }
 export const savedTills = () => read<Record<string, Till>>('hydrax-tills', {})
 export const saveTills = (t: Record<string, Till>) => write('hydrax-tills', t)
+
+/** A list of payments that is under way, by the address that pays. It holds what is needed to go on without paying anyone twice. */
+type Payouts = Record<string, Payout>
+export function savedPayout(address: string): Payout | null {
+  const p = read<Payouts>('hydrax-payouts', {})[address]
+  return p ? { ...p, rows: p.rows.map((r) => ({ ...r, amount: BigInt(r.amount) })) } : null
+}
+/** Returns whether it was really kept, because it must not go on without. */
+export function savePayout(address: string, p: Payout | null): boolean {
+  const { [address]: _, ...rest } = read<Payouts>('hydrax-payouts', {})
+  try {
+    localStorage.setItem('hydrax-payouts', toJson(p ? { ...rest, [address]: p } : rest))
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** Open requests, newest first, by the address they pay. */
 export type Requests = Record<string, PaymentRequest[]>

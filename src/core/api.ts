@@ -14,6 +14,11 @@ export interface Status {
   coinsPerByte: bigint
 }
 
+/** What a server says while another withdrawal or deposit is being settled. */
+export const HEAD_BUSY = 'The head is settling something else on Cardano. Try again in a minute.'
+
+export const TOO_FAST = 'Too many requests. Wait a minute and try again.'
+
 export type DepositStage = 'seen' | 'active' | 'approved' | 'expired'
 export interface PendingDeposit {
   id: string

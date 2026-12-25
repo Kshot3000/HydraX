@@ -13,12 +13,13 @@ import { Install, isInstalled } from './Install'
 import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send } from './Send'
+import { PayList } from './PayList'
 import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
 import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, requestLink, shareOf, showNote } from './paymentLink'
-import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedRequests, savedTills } from './saved'
+import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedPayout, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
 import { useHead } from './useHead'
@@ -354,6 +355,12 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           <details className="move" open={waiting || !!account.deposits.length}>
             <summary>{waiting ? `${formatAmount(balance(account.cardano!, USDCX[status.network]))} USDCx to add from Cardano` : 'Add or withdraw'}</summary>
             <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
+          </details>
+        )}
+        {account && (
+          <details className="move" key={`list ${wallet.address}`} open={!practice && !!savedPayout(wallet.address)}>
+            <summary>Pay a list of people</summary>
+            <PayList head={head} status={status} wallet={wallet} utxos={account.utxos} nameOf={nameOf} practice={practice} />
           </details>
         )}
         <details className="move" key={`till ${wallet.address}`}>

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
-import { type Status, readOut, toJson } from '../src/core/api'
+import { HEAD_BUSY, TOO_FAST, type Status, readOut, toJson } from '../src/core/api'
 import { type Network, USDCX, checkAddress } from '../src/core/network'
 import { refOf } from '../src/core/ledger'
 import { decodeTx } from '../src/core/tx'
@@ -95,6 +95,18 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
     return list.map((a) => userInput(() => checkAddress(a, config.network)))
   }
 
+  /** The node's answer doesn't say why it refused. Its events do, and can arrive a moment later. */
+  async function withdraw(hex: string) {
+    const { txId } = decodeTx(hex)
+    mirror.busyFor.delete(txId)
+    try {
+      await node.decommit(hex)
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, 250))
+      throw mirror.busyFor.delete(txId) ? new HydraError(HEAD_BUSY) : e
+    }
+  }
+
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const route = `${req.method} ${url.pathname.slice(4)}`
     const forwarded = config.behindProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : ''
@@ -171,7 +183,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       }
       case 'POST /withdraw':
         limits.use(`cardano ${who}`, 6)
-        await node.decommit(txFrom(await readBody(req)))
+        await withdraw(txFrom(await readBody(req)))
         return {}
       case 'POST /deposit/draft': {
         // Every draft can cost the operator a Cardano fee, so these are limited more tightly.
@@ -290,6 +302,6 @@ class RateLimits {
     if (this.counts.size > 10_000) for (const [k, c] of this.counts) if (c.until < now) this.counts.delete(k)
     let c = this.counts.get(key)
     if (!c || c.until < now) this.counts.set(key, (c = { n: 0, until: now + 60_000 }))
-    if (++c.n > perMinute) throw new TooMany('Too many requests. Wait a minute and try again.')
+    if (++c.n > perMinute) throw new TooMany(TOO_FAST)
   }
 }

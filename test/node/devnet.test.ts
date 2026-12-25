@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createApp } from '../../server/app'
 import { openHead } from '../../server/openHead'
-import { readOut, toJson } from '../../src/core/api'
+import { type Head, readOut, toJson } from '../../src/core/api'
 import { buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
+import { planPayout, runPayout } from '../../src/core/payout'
 import type { Utxo } from '../../src/core/value'
 import { person } from '../helpers'
 import { onCardano, soon, startDevnet, stopDevnet } from './devnet'
@@ -15,6 +16,7 @@ const bob = person(2)
 const carol = person(3)
 
 let token: string
+let give: Awaited<ReturnType<typeof startDevnet>>['give']
 let rules: { token: string; coinsPerByte: bigint }
 let app: ReturnType<typeof createApp>
 let base: string
@@ -25,6 +27,7 @@ const sum = (utxos: Utxo[]) => utxos.reduce((n, u) => n + (u.value[token] ?? 0n)
 
 beforeAll(async () => {
   const net = await startDevnet()
+  give = net.give
   token = net.token
   rules = { token, coinsPerByte: 4310n }
   await net.give(alice.address, 500_000_000n, 60_000_000n)
@@ -91,4 +94,41 @@ test('one send reaches twenty Cardano wallets', async () => {
   await soon(() => expect(sum(onCardano(net[19]!))).toBe(1_000_000n))
   for (const address of net) expect(sum(onCardano(address))).toBe(1_000_000n)
   expect(sum(await money(bob.address))).toBe(2_000_000n)
+}, 100_000)
+
+test('a list is paid in batches, and one that is asked for twice goes out once', async () => {
+  const people = Array.from({ length: 23 }, (_, i) => person(150 + i).address)
+  await give(alice.address, 30_000_000n, 60_000_000n)
+  const wallet = onCardano(alice.address)
+  const deposit = planDeposit(wallet, 30_000_000n, 50_000_000n, alice.address, rules)
+  const had = sum(await money(alice.address))
+  await post('/api/deposit/submit', { cborHex: alice.sign((await post('/api/deposit/draft', deposit)).cborHex) })
+  await soon(async () => expect(sum(await money(alice.address))).toBe(had + 30_000_000n))
+  await soon(async () => expect(await get(`/api/deposits?addresses=${alice.address}`)).toEqual([]))
+  const send = async (path: string, cborHex: string) => {
+    const { error, confirmed } = await post(path, { cborHex })
+    if (error) throw new Error(error)
+    return confirmed
+  }
+  let twice = 0
+  const heard: string[] = []
+  const head = {
+    utxos: money,
+    activity: (a: string[]) => get(`/api/activity?addresses=${a}`),
+    pay: (hex: string) => send('/api/pay', hex),
+    withdraw: async (hex: string) => {
+      if (!twice++) await send('/api/withdraw', hex)
+      return send('/api/withdraw', hex)
+    },
+  } as unknown as Head
+  const rows = [{ address: bob.address, amount: 1_000_000n, line: 1 }, ...people.map((address, i) => ({ address, amount: 500_000n, line: i + 2 }))]
+  const before = sum(await money(bob.address))
+  const plan = await planPayout(head, rows)
+  expect(plan.batches.map((b) => [b.cardano, b.rows.length])).toEqual([[false, 1], [true, 20], [true, 3]])
+  const end = await runPayout(plan, { head, address: alice.address, addresses: [alice.address], rules, sign: async (tx) => alice.sign(tx.hex), save: () => {}, progress: (p) => heard.push(p), stopped: () => false, wait: 1000 })
+  expect(end.batches.map((b) => b.state)).toEqual(['sent', 'sent', 'sent'])
+  await soon(() => expect(sum(onCardano(people[22]!))).toBe(500_000n))
+  for (const address of people) expect(sum(onCardano(address))).toBe(500_000n)
+  expect(sum(await money(bob.address))).toBe(before + 1_000_000n)
+  expect(heard.some((h) => h.includes('waits'))).toBe(true)
 }, 100_000)
