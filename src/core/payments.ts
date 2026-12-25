@@ -75,6 +75,20 @@ export function buildSplit(utxos: Utxo[], amount: bigint, address: string, rules
   return { split, output: { ...split.outputs[0]!, ref: `${split.txId}#0` } }
 }
 
+/**
+ * Sends money to an address on Cardano itself, for people who don't use HydraX. Exactly what they
+ * should get is split off first, so that none of the sender's other ada goes with it.
+ */
+export function buildSend(utxos: Utxo[], payment: Payment, address: string, rules: Rules): { split: UnsignedTx | null; output: Utxo } {
+  if (payment.amount <= 0n) throw new Error('Enter an amount above zero')
+  const { value } = tokenOutput(payment.address, payment.amount, rules)
+  const exact = spendable(utxos).find((u) => isZero(subtract(u.value, value)))
+  if (exact) return { split: null, output: exact }
+  const { inputs, outputs } = select(utxos, [{ address, value }], address, rules)
+  const split = buildTx(inputs, outputs)
+  return { split, output: { ...outputs[0]!, ref: `${split.txId}#0` } }
+}
+
 export const buildWithdrawal = (output: Utxo, toAddress: string): UnsignedTx => buildTx([output], [{ address: toAddress, value: output.value }])
 
 export interface DepositPlan {

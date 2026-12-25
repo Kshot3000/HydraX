@@ -23,6 +23,8 @@ export interface Entry {
   to: TxOut[]
   note?: string
   pending?: boolean
+  /** Where a withdrawal goes on Cardano. */
+  sentTo?: string[]
 }
 
 const held = (outs: TxOut[], mine: Set<string>): Value => addValues(...outs.filter((o) => mine.has(o.address)).map((o) => o.value))
@@ -36,7 +38,7 @@ export function viewEntry(e: Entry, mine: Set<string>, token: string): Activity 
   const lovelace = amountOf(delta, 'lovelace')
   // Splitting your own balance before a withdrawal moves nothing.
   if (amount === 0n && lovelace === 0n) return null
-  const others = [...new Set((spent ? e.to : e.from).map((o) => o.address).filter((a) => !mine.has(a)))]
+  const others = [...new Set([...(spent ? e.to : e.from).map((o) => o.address), ...(e.sentTo ?? [])].filter((a) => !mine.has(a)))]
   return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(e.note && { note: e.note }), ...(e.pending && { pending: true }) }
 }
 
@@ -57,7 +59,7 @@ export class History {
     const from = tx.inputs.flatMap((ref) => this.outputs.get(ref) ?? [])
     for (const ref of tx.inputs) this.outputs.delete(ref)
     if (kind === 'payment') this.know(tx.outputs.map((o, i) => [`${tx.txId}#${i}`, o]))
-    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note, pending: kind === 'withdrawal' })
+    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note, ...(kind === 'withdrawal' && { pending: true, sentTo: tx.outputs.map((o) => o.address) }) })
     return tx
   }
 

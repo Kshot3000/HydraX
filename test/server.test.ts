@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import { createApp } from '../server/app'
 import { parseHydra, toHydraUtxo, writeHydra } from '../server/hydra'
-import { type DepositPlan, buildPayment, planDeposit } from '../src/core/payments'
+import { type DepositPlan, buildPayment, buildWithdrawal, planDeposit } from '../src/core/payments'
 import { toJson } from '../src/core/api'
 import type { Utxo } from '../src/core/value'
 import { person, rules, token, utxo } from './helpers'
@@ -127,6 +127,15 @@ test('follows a deposit from Cardano into the balance, and a withdrawal back', a
     expect(seen.slice(0, 2).map((a: any) => [a.kind, a.amount])).toEqual([['withdrawal', '-7000000'], ['deposit', '7000000']])
     expect(seen[0].pending).toBeUndefined()
   })
+})
+
+test('shows the sender a withdrawal that goes to someone else', async () => {
+  const mine = utxo(alice.address, { lovelace: 3_000_000n, [token]: 4_000_000n })
+  emit({ ...greetings, snapshotUtxo: toHydraUtxo([mine]) })
+  const tx = buildWithdrawal(mine, bob.address)
+  emit({ tag: 'DecommitRequested', decommitTx: { cborHex: alice.sign(tx.hex) } })
+  emit({ tag: 'DecommitApproved', decommitTxId: tx.txId, utxoToDecommit: {} })
+  await vi.waitFor(async () => expect((await get(`/api/activity?addresses=${alice.address}`))[0]).toMatchObject({ kind: 'withdrawal', amount: '-4000000', others: [bob.address], pending: true }))
 })
 
 test('stops taking payments when the head is not usable, and never exposes other node commands', async () => {

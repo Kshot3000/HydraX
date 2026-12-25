@@ -11,7 +11,7 @@ import WebSocket from 'ws'
 import { createApp } from '../../server/app'
 import { type HydraUtxo, fromHydraUtxo, parseHydra } from '../../server/hydra'
 import { readOut, toJson } from '../../src/core/api'
-import { buildPayment, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
+import { buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
 import type { Utxo } from '../../src/core/value'
 import { person } from '../helpers'
 
@@ -24,6 +24,7 @@ const PORT = 14002
 const MAGIC = ['--testnet-magic', '42']
 const alice = person(1)
 const bob = person(2)
+const carol = person(3)
 const dir = mkdtempSync(join(tmpdir(), 'hydrax-devnet-'))
 
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -151,6 +152,12 @@ test('part of a balance can be withdrawn to Cardano', async () => {
     expect(latest).toMatchObject({ kind: 'withdrawal', amount: '-20000000' })
     expect(latest.pending).toBeUndefined()
   })
+  // She also pays Carol, who only has a Cardano wallet.
+  const send = buildSend(await money(alice.address), { address: carol.address, amount: 5_000_000n }, alice.address, rules)
+  expect(await post('/api/pay', { cborHex: alice.sign(send.split!.hex) })).toEqual({ confirmed: true })
+  expect(await post('/api/withdraw', { cborHex: alice.sign(buildWithdrawal(send.output, carol.address).hex) })).toEqual({})
+  await soon(() => expect(sum(onCardano(carol.address))).toBe(5_000_000n))
+  await soon(async () => expect((await get(`/api/activity?addresses=${alice.address}`))[0]).toMatchObject({ amount: '-5000000', others: [carol.address] }))
   // The head goes on working, and Bob can withdraw all he has.
   expect(await post('/api/withdraw', { cborHex: bob.sign(buildWithdrawal(output, bob.address).hex) })).toEqual({})
   await soon(() => expect(sum(onCardano(bob.address))).toBe(30_000_000n))

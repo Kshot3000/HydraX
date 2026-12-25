@@ -1,10 +1,11 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import type { Head, Status } from '../core/api'
 import { type Network, USDCX, checkAddress } from '../core/network'
-import { type Payment, balance, buildPayment } from '../core/payments'
+import { type Payment, balance, buildPayment, buildSend } from '../core/payments'
 import { MAX_NOTE_BYTES, addSignatures } from '../core/tx'
 import { type Utxo, amountOf, formatAmount, parseAmount } from '../core/value'
 import { type PaymentRequest, paymentNote } from './paymentLink'
+import { leaveHead } from './leave'
 import { Field, type Say, shorten, useAction } from './ui'
 import type { Wallet } from './wallets'
 
@@ -34,17 +35,44 @@ export const rulesFor = (s: Status) => ({ token: USDCX[s.network as Network], co
 export function Pay({ head, status, wallet, utxos, request, clearRequest, contacts, say, done }: Props) {
   const [rows, setRows] = useState<Row[]>([emptyRow()])
   const [note, setNote] = useState('')
+  const [known, setKnown] = useState<Record<string, boolean>>({})
+  const [chosen, setChosen] = useState<{ to: string; cardano: boolean } | null>(null)
   const { busy, run } = useAction(say)
   const rules = rulesFor(status)
   const nameOf = (address: string) => contacts.find((c) => c.address === address)?.name ?? shorten(address)
+
+  // Someone who has never used this head wouldn't see money sent to them there.
+  const valid = (text: string) => {
+    try {
+      return checkAddress(text, status.network)
+    } catch {
+      return null
+    }
+  }
+  const recipients = request ? [] : rows.flatMap((r) => valid(r.to) ?? [])
+  const wanted = recipients.join()
+  useEffect(() => {
+    for (const a of recipients) {
+      if (a in known) continue
+      Promise.all([head.utxos([a]), head.activity([a])]).then(
+        ([held, past]) => setKnown((k) => ({ ...k, [a]: held.length + past.length > 0 })),
+        () => {},
+      )
+    }
+  }, [head, wanted])
+  const only = rows.length === 1 ? recipients[0] : undefined
+  const toCardano = !!only && (chosen?.to === only ? chosen.cardano : known[only] === false)
 
   const payments = (): Payment[] =>
     request ? [{ address: request.to, amount: request.amount }] : rows.map((r) => ({ address: checkAddress(r.to, status.network), amount: parseAmount(r.amount) }))
   const build = () => buildPayment(utxos, payments(), wallet.address, rules, request ? paymentNote(request) : note.trim() || undefined)
 
+  const send = () => buildSend(utxos, payments()[0]!, wallet.address, rules)
+
   // While the form is incomplete this simply shows nothing.
   const ada = (() => {
     try {
+      if (toCardano) return amountOf(send().output.value, 'lovelace')
       const n = payments().length
       return build().outputs.slice(0, n).reduce((sum, o) => sum + amountOf(o.value, 'lovelace'), 0n)
     } catch {
@@ -56,6 +84,15 @@ export function Pay({ head, status, wallet, utxos, request, clearRequest, contac
     e.preventDefault()
     void run('Checking', async (progress) => {
       const list = payments()
+      if (toCardano) {
+        const [p] = list
+        await leaveHead(head, wallet, send(), p!.address, progress)
+        setRows([emptyRow()])
+        done()
+        return `${formatAmount(p!.amount)} USDCx is on its way to ${nameOf(p!.address)} on Cardano`
+      }
+      const stranger = request ? undefined : list.find((p) => known[p.address] === false)
+      if (stranger) throw new Error(`${nameOf(stranger.address)} hasn’t used HydraX yet. Pay them on their own, so it goes to their Cardano wallet.`)
       const tx = build()
       progress('Waiting for your wallet')
       const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
@@ -115,7 +152,26 @@ export function Pay({ head, status, wallet, utxos, request, clearRequest, contac
               Pay someone else at the same time
             </button>
           )}
-          <Field id="note" label="Note (optional)" placeholder="Lunch on Friday" maxLength={MAX_NOTE_BYTES} value={note} onChange={(e) => setNote(e.target.value)} hint="The people you pay and the head’s operators can read this." />
+          {only && only in known && (
+            <div className="field">
+              <div className="switch" role="group" aria-label="Where it arrives">
+                <button type="button" aria-pressed={!toCardano} onClick={() => setChosen({ to: only, cardano: false })}>
+                  Their HydraX
+                </button>
+                <button type="button" aria-pressed={toCardano} onClick={() => setChosen({ to: only, cardano: true })}>
+                  Their Cardano wallet
+                </button>
+              </div>
+              <small>
+                {toCardano
+                  ? 'Arrives in any Cardano wallet, usually within minutes. They don’t need HydraX.'
+                  : known[only]
+                    ? 'Arrives right away.'
+                    : 'They haven’t used HydraX yet, and will only see this once they open HydraX with this address.'}
+              </small>
+            </div>
+          )}
+          {!toCardano && <Field id="note" label="Note (optional)" placeholder="Lunch on Friday" maxLength={MAX_NOTE_BYTES} value={note} onChange={(e) => setNote(e.target.value)} hint="The people you pay and the head’s operators can read this." />}
         </>
       )}
       <dl className="costs">

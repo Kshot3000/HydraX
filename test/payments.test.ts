@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { newRequest, paymentNote, readRequest, requestLink, showNote } from '../src/app/paymentLink'
-import { balance, buildPayment, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
+import { newRequest, shareOf, paymentNote, readRequest, requestLink, showNote } from '../src/app/paymentLink'
+import { balance, buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../src/core/payments'
 import { PracticeHead } from '../src/core/practiceHead'
 import { buildTx } from '../src/core/tx'
 import { type TxOut, addValues, isZero, subtract } from '../src/core/value'
@@ -69,6 +69,28 @@ test('withdraws part of a balance', async () => {
   expect(activity[0]).toMatchObject({ kind: 'withdrawal', amount: -40_000_000n })
   // An output of exactly the right size needs no split.
   expect(buildSplit(await head.utxos([alice.address]), 60_000_000n, alice.address, rules).split).toBeNull()
+})
+
+test('sends to someone who only has a Cardano wallet, without giving away spare ada', async () => {
+  const head = await headWith(10_000_000n, 100_000_000n)
+  const { split, output } = buildSend(await head.utxos([alice.address]), { address: carol.address, amount: 15_000_000n }, alice.address, rules)
+  await head.pay(alice.sign(split!.hex))
+  await head.withdraw(alice.sign(buildWithdrawal(output, carol.address).hex))
+  expect((await head.activity([alice.address]))[0]).toMatchObject({ kind: 'withdrawal', amount: -15_000_000n, others: [carol.address], pending: true })
+  await new Promise((r) => setTimeout(r, 20))
+  const got = head.cardanoUtxos([carol.address])
+  expect(balance(got, token)).toBe(15_000_000n)
+  expect(balance(got, 'lovelace')).toBeLessThan(1_300_000n)
+  expect(await head.utxos([carol.address])).toEqual([])
+  expect((await head.activity([alice.address]))[0]!.pending).toBeUndefined()
+})
+
+test('shares of a split bill always cover it', () => {
+  expect(shareOf(30_000_000n, 3)).toBe(10_000_000n)
+  expect(shareOf(10_000_000n, 3)).toBe(3_340_000n)
+  for (const total of [1n, 9_990_000n, 123_456_789n]) for (let n = 1; n <= 30; n++) expect(shareOf(total, n) * BigInt(n)).toBeGreaterThanOrEqual(total)
+  const r = newRequest(alice.address, 3_340_000n, 'Dinner', 2)
+  expect(readRequest(new URL(requestLink(r, 'https://example.com/app.html')).hash, 'preprod')).toEqual(r)
 })
 
 test('deposits arrive in the head, with change left on Cardano', async () => {

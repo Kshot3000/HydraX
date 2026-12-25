@@ -71,6 +71,9 @@ legend { display: flex; justify-content: space-between; align-items: center; wid
 .input input { flex: 1; min-height: 50px; padding: 0 14px; border: 0; background: none; outline: none; box-shadow: none; font-size: 17px; }
 .input input[inputmode='decimal'] { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .input > span { color: var(--soft); font-weight: 600; }
+.input select { flex: 1; min-height: 50px; padding: 0 10px; border: 0; background: var(--well); color: inherit; font: inherit; font-size: 17px; border-radius: 10px; outline: none; box-shadow: none; }
+.field .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 500; }
+.check input { width: 22px; height: 22px; accent-color: var(--sea); }
 ::placeholder { color: var(--soft); opacity: 0.7; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button, .wallets button { border: 1px solid var(--line); border-radius: 22px; padding: 0 16px; font-weight: 600; }

@@ -1,5 +1,6 @@
 import type { DepositStage, PendingDeposit } from '../src/core/api'
 import { History } from '../src/core/ledger'
+import { decodeTx } from '../src/core/tx'
 import { type TxOut, type Utxo, amountOf } from '../src/core/value'
 import { type HydraEvent, fromHydraUtxo } from './hydra'
 
@@ -14,6 +15,7 @@ export class HeadMirror {
   parties = 0
   history = new History()
   private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
+  private withdrawals = new Map<string, string>()
   private waiting = new Map<string, Set<() => void>>()
 
   constructor(private readonly token: string) {}
@@ -23,6 +25,7 @@ export class HeadMirror {
     this.connected = true
     this.history = new History()
     this.pending.clear()
+    this.withdrawals.clear()
   }
 
   get problem(): string | undefined {
@@ -128,9 +131,20 @@ export class HeadMirror {
       case 'CommitRecovered':
         this.pending.delete(e.recoveredTxId)
         break
-      case 'DecommitApproved':
-        this.history.add({ id: e.decommitTxId, kind: 'withdrawal', time, from: fromHydraUtxo(e.utxoToDecommit), to: [], pending: true })
+      case 'DecommitRequested':
+        this.withdrawals.set(decodeTx(e.decommitTx.cborHex).txId, e.decommitTx.cborHex)
         break
+      case 'DecommitInvalid':
+        this.withdrawals.delete(decodeTx(e.decommitTx.cborHex).txId)
+        break
+      case 'DecommitApproved': {
+        // The request says whose money this was, which matters when it goes to someone else.
+        const tx = this.withdrawals.get(e.decommitTxId)
+        this.withdrawals.delete(e.decommitTxId)
+        if (tx) this.history.addTx(tx, time, 'withdrawal')
+        else this.history.add({ id: e.decommitTxId, kind: 'withdrawal', time, from: fromHydraUtxo(e.utxoToDecommit), to: [], pending: true })
+        break
+      }
       case 'DecommitFinalized': {
         if (this.history.settleWithdrawal()) break
         const outs = fromHydraUtxo(e.distributedUTxO)

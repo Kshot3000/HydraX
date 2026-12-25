@@ -8,15 +8,26 @@ export interface PaymentRequest {
   amount: bigint
   note: string
   ref: string
+  /** How many people this is sent to, when a bill is split. Each pays `amount`. */
+  people: number
+}
+
+export const MAX_SPLIT = 30
+const CENT = 10_000n
+
+/** One person's share of a bill. Rounded up to a cent, so the shares always cover it. */
+export function shareOf(total: bigint, people: number): bigint {
+  const n = BigInt(people)
+  return total % n === 0n ? total / n : ((total + n * CENT - 1n) / (n * CENT)) * CENT
 }
 
 const SEPARATOR = ' #'
 export const MAX_REQUEST_NOTE = 40
 
-export function newRequest(to: string, amount: bigint, note: string): PaymentRequest {
+export function newRequest(to: string, amount: bigint, note: string, people = 1): PaymentRequest {
   if (amount <= 0n) throw new Error('Enter an amount above zero')
   const ref = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(16).padStart(2, '0')).join('')
-  const request = { to, amount, note: note.trim(), ref }
+  const request = { to, amount, note: note.trim(), ref, people }
   if (new TextEncoder().encode(paymentNote(request)).length > MAX_NOTE_BYTES) throw new Error('That description is too long')
   return request
 }
@@ -25,7 +36,7 @@ export const paymentNote = (r: PaymentRequest) => `${r.note}${SEPARATOR}${r.ref}
 export const showNote = (note: string) => note.replace(/ ?#[0-9a-f]{10}$/, '')
 
 export function requestLink(r: PaymentRequest, base: string): string {
-  const q = new URLSearchParams({ to: r.to, amount: formatAmount(r.amount, 0).replace(/,/g, ''), note: r.note, ref: r.ref })
+  const q = new URLSearchParams({ to: r.to, amount: formatAmount(r.amount, 0).replace(/,/g, ''), note: r.note, ref: r.ref, ...(r.people > 1 && { people: String(r.people) }) })
   return `${base}#pay?${q}`
 }
 
@@ -34,7 +45,7 @@ export function readRequest(hash: string, network: Network): PaymentRequest | nu
   const q = new URLSearchParams(hash.slice(5))
   const ref = q.get('ref') ?? ''
   if (!/^[0-9a-f]{10}$/.test(ref)) throw new Error('This payment link is incomplete')
-  const request = { to: checkAddress(q.get('to') ?? '', network), amount: parseAmount(q.get('amount') ?? ''), note: (q.get('note') ?? '').slice(0, MAX_REQUEST_NOTE), ref }
+  const request = { to: checkAddress(q.get('to') ?? '', network), amount: parseAmount(q.get('amount') ?? ''), note: (q.get('note') ?? '').slice(0, MAX_REQUEST_NOTE), ref, people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
   if (request.amount <= 0n) throw new Error('This payment link has no amount')
   return request
 }

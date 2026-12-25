@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Head, Status } from '../core/api'
+import { type Head, type Status, toJson } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { USDCX } from '../core/network'
 import { balance } from '../core/payments'
@@ -12,7 +12,7 @@ import { liveHead } from './liveHead'
 import { type PaymentRequest, readRequest, showNote } from './paymentLink'
 import { Copy, type Say, shorten } from './ui'
 import { useHead } from './useHead'
-import { type Wallet, connectWallet, installedWallets, practicePeople } from './wallets'
+import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
 
 type Tab = 'pay' | 'request' | 'move'
 const TABS: [Tab, string][] = [
@@ -27,12 +27,13 @@ export function App() {
 }
 
 function Practice({ leave }: { leave: (() => void) | null }) {
-  const { head, people } = useMemo(() => {
+  const { head, people, friends } = useMemo(() => {
     const head = new PracticeHead()
-    return { head, people: practicePeople(head) }
+    // Sam has a Cardano wallet but has never used HydraX.
+    return { head, people: practicePeople(head), friends: [practiceWallet('Sam', head)] }
   }, [])
   const [wallet, setWallet] = useState(people[0]!)
-  return <Shell head={head} wallet={wallet} people={people} choose={setWallet} leave={leave} />
+  return <Shell head={head} wallet={wallet} people={people} friends={friends} choose={setWallet} leave={leave} />
 }
 
 function Live({ practise }: { practise: () => void }) {
@@ -44,17 +45,18 @@ interface ShellProps {
   head: Head
   wallet: Wallet | null
   people: Wallet[]
+  friends?: Wallet[]
   choose: (w: Wallet) => void
   leave: (() => void) | null
   practise?: () => void
 }
 
-function Shell({ head, wallet, people, choose, leave, practise }: ShellProps) {
+function Shell({ head, wallet, people, friends = [], choose, leave, practise }: ShellProps) {
   const { status, account, error, refresh } = useHead(head, wallet)
   const [tab, setTab] = useState<Tab>('pay')
   const [message, say] = useState<Parameters<Say>[0]>(null)
   const [toPay, setToPay] = useState<PaymentRequest | null>(null)
-  const [asked, setAsked] = useState<Record<string, PaymentRequest | null>>({})
+  const [asked, setAsked] = useState<Requests>(people.length ? {} : savedRequests)
   const network = status?.network
 
   // A payment link opens straight on the bill.
@@ -81,7 +83,7 @@ function Shell({ head, wallet, people, choose, leave, practise }: ShellProps) {
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   }, [])
   const others = people.filter((p) => p !== wallet)
-  const contacts = others.map(({ name, address }) => ({ name, address }))
+  const contacts = [...others, ...friends].map(({ name, address }) => ({ name, address }))
   const problem = error ?? status?.problem
 
   return (
@@ -140,7 +142,12 @@ function Shell({ head, wallet, people, choose, leave, practise }: ShellProps) {
                     activity={account.activity}
                     say={say}
                     request={asked[wallet.address] ?? null}
-                    setRequest={(r) => setAsked({ ...asked, [wallet.address]: r })}
+                    setRequest={(r) => {
+                      const next = { ...asked, [wallet.address]: r }
+                      setAsked(next)
+                      if (!people.length) saveRequests(next)
+                    }}
+                    contacts={contacts}
                     tryAs={others.map((p) => ({
                       name: p.name === 'You' ? 'yourself' : p.name,
                       open: () => {
@@ -162,11 +169,34 @@ function Shell({ head, wallet, people, choose, leave, practise }: ShellProps) {
   )
 }
 
+type Requests = Record<string, PaymentRequest | null>
+const REQUESTS_KEY = 'hydrax-requests'
+
+// An open request survives closing the page. Its address and amount are nothing the payer doesn't see.
+function savedRequests(): Requests {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REQUESTS_KEY) ?? '{}') as Requests
+    return Object.fromEntries(Object.entries(saved).map(([k, r]) => [k, r && { ...r, amount: BigInt(r.amount) }]))
+  } catch {
+    return {}
+  }
+}
+function saveRequests(requests: Requests) {
+  try {
+    localStorage.setItem(REQUESTS_KEY, toJson(requests))
+  } catch {
+    // Private windows can refuse. The request still works until the page closes.
+  }
+}
+
 function History({ activity, contacts }: { activity: Activity[] | undefined; contacts: { name: string; address: string }[] }) {
   const nameOf = (address: string) => contacts.find((c) => c.address === address)?.name ?? shorten(address)
   const title = (a: Activity) => {
     if (a.kind === 'deposit') return 'Added from Cardano'
-    if (a.kind === 'withdrawal') return a.pending ? 'On its way to Cardano' : 'Withdrawn to Cardano'
+    if (a.kind === 'withdrawal') {
+      const who = a.others.length ? `${nameOf(a.others[0]!)}, on Cardano` : 'Cardano'
+      return a.pending ? `On its way to ${who}` : a.others.length ? who : 'Withdrawn to Cardano'
+    }
     if (!a.others.length) return 'Unknown'
     return a.others.length === 1 ? nameOf(a.others[0]!) : `${a.others.length} people`
   }

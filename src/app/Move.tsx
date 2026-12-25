@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from 'react'
 import type { Head, PendingDeposit, Status } from '../core/api'
-import { balance, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../core/payments'
+import { balance, buildSplit, checkDraft, planDeposit } from '../core/payments'
 import { addSignatures } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
+import { leaveHead } from './leave'
 import { rulesFor } from './Pay'
 import type { Account } from './useHead'
 import { Field, type Say, useAction } from './ui'
@@ -50,16 +51,7 @@ export function Move({ head, status, wallet, account, say, done }: Props) {
 
   const withdraw = () =>
     run('Preparing', async (progress) => {
-      const { split, output } = buildSplit(account.utxos, parseAmount(amount), wallet.address, rules)
-      if (split) {
-        progress('Signature 1 of 2')
-        if (!(await head.pay(addSignatures(split.hex, await wallet.sign(split.hex))))) throw new Error('The head is slow to answer. Nothing was withdrawn, so try again in a minute.')
-      }
-      progress(split ? 'Signature 2 of 2' : 'Waiting for your wallet')
-      const tx = buildWithdrawal(output, wallet.address)
-      const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
-      progress('Withdrawing')
-      await head.withdraw(signed)
+      await leaveHead(head, wallet, buildSplit(account.utxos, parseAmount(amount), wallet.address, rules), wallet.address, progress)
       setAmount('')
       done()
       return 'Your withdrawal is on its way to your Cardano wallet.'
