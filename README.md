@@ -10,6 +10,7 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 - Get paid with a QR code or link that turns to “Paid” by itself
 - Create a wallet on your phone that opens with your face, fingerprint or screen lock, with a recovery phrase that works in other Cardano wallets
 - Take payments in a shop: customers tap an NFC sticker, or scan a printed code, and see your current bill
+- Take payments on a website, with [a pay button](docs/checkout.md) that takes two lines of code
 - Add USDCx from a Cardano wallet, and withdraw all or part of it
 - Put it on your home screen, where it opens like any other app, even with a poor connection
 - Practice mode: the whole app with a simulated head and play money

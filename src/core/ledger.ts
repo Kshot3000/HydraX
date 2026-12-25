@@ -27,6 +27,9 @@ export interface Entry {
   sentTo?: string[]
 }
 
+/** The reference of a payment request, which ends the note of its payment. */
+export const refOf = (note: string | undefined) => /#([0-9a-f]{10})$/.exec(note ?? '')?.[1]
+
 const held = (outs: TxOut[], mine: Set<string>): Value => addValues(...outs.filter((o) => mine.has(o.address)).map((o) => o.value))
 
 /** One transaction as seen by the owner of `mine`, or null if it doesn't involve them. */
@@ -47,6 +50,8 @@ export class History {
   private outputs = new Map<string, TxOut>()
   private entries: Entry[] = []
   private seen = new Set<string>()
+  /** Payments by the reference that ends their note. */
+  private byRef = new Map<string, Entry[]>()
 
   constructor(private limit = 20_000) {}
 
@@ -67,7 +72,15 @@ export class History {
     if (this.seen.has(e.id)) return
     this.seen.add(e.id)
     this.entries.push(e)
-    if (this.entries.length > this.limit) this.seen.delete(this.entries.shift()!.id)
+    const ref = e.kind === 'payment' && refOf(e.note)
+    if (ref) this.byRef.set(ref, [...(this.byRef.get(ref) ?? []), e])
+    if (this.entries.length > this.limit) {
+      const old = this.entries.shift()!
+      this.seen.delete(old.id)
+      const oldRef = refOf(old.note)
+      const left = oldRef && this.byRef.get(oldRef)?.filter((x) => x !== old)
+      if (oldRef && left) left.length ? this.byRef.set(oldRef, left) : this.byRef.delete(oldRef)
+    }
   }
 
   /** A head settles one withdrawal at a time, so there is only ever one to mark. Returns whether there was. */
@@ -75,6 +88,14 @@ export class History {
     const pending = this.entries.filter((e) => e.pending)
     for (const e of pending) e.pending = false
     return pending.length > 0
+  }
+
+  /** What an address was paid with a reference. Payments from the address itself don't count. */
+  paidWith(ref: string, address: string, token: string): { id: string; time: number; amount: bigint }[] {
+    return (this.byRef.get(ref) ?? [])
+      .filter((e) => !e.from.some((o) => o.address === address))
+      .map((e) => ({ id: e.id, time: e.time, amount: amountOf(held(e.to, new Set([address])), token) }))
+      .filter((p) => p.amount > 0n)
   }
 
   has = (id: string) => this.seen.has(id)

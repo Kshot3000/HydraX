@@ -6,13 +6,12 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Checkout for online shops.** A small API to create a payment request and ask whether it was paid, with an embeddable button.
-2. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
-3. **Receipts and export.** A receipt per payment and a CSV of the history.
-4. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
-5. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
-6. **Repeat payments and subscriptions,** approved by the payer within a limit.
-7. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+1. **Payouts from a file.** Paste a list of addresses and amounts, review it, pay in batches.
+2. **Receipts and export.** A receipt per payment and a CSV of the history.
+3. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
+4. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
+5. **Repeat payments and subscriptions,** approved by the payer within a limit.
+6. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ### What a phone tap can't do
 
@@ -35,6 +34,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- Checkout for web shops: a pay button for any website, and a way for the shop's server to check that an order was paid ([guide](docs/checkout.md)). Tested on a real Hydra node with a shop page on another address.
 - Send to up to 20 Cardano wallets at once, together with people who use HydraX. Twenty in one send passed on a real Hydra node with a private Cardano network.
 - Split a bill unequally with one link: each friend picks their name and pays their own amount. A reminder names who still owes. Tested in the simulated head.
 - Goes on the home screen like an app, and opens without a connection. Tested in Chrome, not yet on a real phone.

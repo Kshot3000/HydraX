@@ -109,6 +109,30 @@ test('shows a shop’s bill at its till, and only the shop can change it', async
   expect(await get(at)).toEqual({ bill: null })
 })
 
+test('tells a web shop whether an order was paid', async () => {
+  const ask = (q: object) => fetch(`${base}/api/paid?${new URLSearchParams({ to: bob.address, amount: '4.50', ref: '0a1b2c3d4e', ...q })}`)
+  const first = await ask({})
+  expect(first.headers.get('access-control-allow-origin')).toBe('*')
+  expect(await first.json()).toEqual({ paid: false, received: '0.00', payments: [] })
+  expect((await fetch(`${base}/api/status`)).headers.get('access-control-allow-origin')).toBeNull()
+
+  emit({ ...greetings, snapshotUtxo: toHydraUtxo(ledger) })
+  const pay = (from: Utxo, amount: bigint, note: string) => {
+    const tx = buildPayment([from], [{ address: bob.address, amount }], alice.address, rules, note)
+    emit({ tag: 'SnapshotConfirmed', snapshot: { confirmed: [{ txId: tx.txId, cborHex: alice.sign(tx.hex) }] } })
+    return { id: tx.txId, change: { ...tx.outputs[1]!, ref: `${tx.txId}#1` } }
+  }
+  const one = pay(ledger[0]!, 2_000_000n, 'Order 7 #0a1b2c3d4e')
+  await vi.waitFor(async () => expect(await (await ask({})).json()).toMatchObject({ paid: false, received: '2.00' }))
+  const two = pay(one.change, 2_500_000n, 'Order 7 #0a1b2c3d4e')
+  await vi.waitFor(async () => expect(await (await ask({})).json()).toMatchObject({ paid: true, received: '4.50', payments: [{ id: one.id }, { id: two.id }] }))
+  // Another order, another price, or the payer's own change don't count.
+  expect(await (await ask({ ref: '0a1b2c3d4f' })).json()).toMatchObject({ paid: false })
+  expect(await (await ask({ amount: '4.51' })).json()).toMatchObject({ paid: false })
+  expect(await (await ask({ to: alice.address })).json()).toMatchObject({ paid: false, received: '0.00' })
+  for (const bad of [{ ref: 'x' }, { amount: '0' }, { amount: '' }, { to: 'addr' }]) expect((await ask(bad)).status).toBe(400)
+})
+
 test('reports the head, and shows each person only their own money, exactly', async () => {
   expect(await get('/api/status')).toMatchObject({ mode: 'live', parties: 2, coinsPerByte: '4310' })
   await vi.waitFor(async () => {

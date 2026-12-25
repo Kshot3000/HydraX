@@ -3,9 +3,10 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import { extname, join, normalize } from 'node:path'
 import { type Status, readOut, toJson } from '../src/core/api'
 import { type Network, USDCX, checkAddress } from '../src/core/network'
+import { refOf } from '../src/core/ledger'
 import { decodeTx } from '../src/core/tx'
 import { type Bill, readBill, tillId } from '../src/core/till'
-import { type Utxo, amountOf } from '../src/core/value'
+import { type Utxo, amountOf, formatAmount, parseAmount } from '../src/core/value'
 import { CardanoLookup } from './cardano'
 import { HydraError, HydraNode } from './hydra'
 import { HeadMirror } from './mirror'
@@ -79,7 +80,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
 
   /** Takes a paid bill off its till, even if the shop's own screen is closed, so the next customer can't pay it again. */
   const paidAtTill = (note: string | undefined) => {
-    const ref = /#([0-9a-f]{10})$/.exec(note ?? '')?.[1]
+    const ref = refOf(note)
     if (!ref) return
     for (const [id, t] of tills)
       if (t.bill.ref === ref) {
@@ -126,6 +127,18 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       }
       case 'GET /activity':
         return mirror.history.view(addressesOf(url), token)
+      // For web shops, so any website may ask.
+      case 'GET /paid': {
+        res.setHeader('access-control-allow-origin', '*')
+        limits.use(`paid ${who}`, 300)
+        const q = (name: string) => url.searchParams.get(name) ?? ''
+        const { to, amount } = userInput(() => ({ to: checkAddress(q('to'), config.network), amount: parseAmount(q('amount')) }))
+        if (amount <= 0n) throw new BadRequest('Enter an amount above zero')
+        if (!/^[0-9a-f]{10}$/.test(q('ref'))) throw new BadRequest('The ref must be ten characters from 0-9 and a-f')
+        const payments = mirror.history.paidWith(q('ref'), to, token)
+        const received = payments.reduce((n, p) => n + p.amount, 0n)
+        return { paid: received >= amount, received: formatAmount(received).replace(/,/g, ''), payments: payments.map(({ id, time }) => ({ id, time })) }
+      }
       case 'GET /deposits':
         return mirror.deposits(addressesOf(url))
       case 'GET /events': {

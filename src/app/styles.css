@@ -181,3 +181,5 @@ textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); borde
 .pick { display: grid; gap: 10px; }
 .pick button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 16px 10px 10px; border-radius: var(--round); background: var(--well); text-align: left; }
 .pick button span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+pre { margin: 0; padding: 14px; border-radius: var(--round); background: var(--well); font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+small a { text-decoration: underline; text-underline-offset: 3px; }

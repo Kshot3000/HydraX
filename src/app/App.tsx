@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { renderSVG } from 'uqr'
 import { type Head, type Status, toJson } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { USDCX } from '../core/network'
@@ -16,9 +17,10 @@ import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
-import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, shareOf, showNote } from './paymentLink'
+import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, requestLink, shareOf, showNote } from './paymentLink'
 import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
+import { WebsiteButton } from './Website'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
 
@@ -368,6 +370,10 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             }}
           />
         </details>
+        <details className="move" key={`web ${wallet.address}`}>
+          <summary>Take payments on a website</summary>
+          <WebsiteButton address={wallet.address} base={base} practice={practice} />
+        </details>
         <Install />
         <History activity={account?.activity} nameOf={nameOf} />
         <p className="mine">
@@ -457,6 +463,8 @@ function Welcome({ head, status, problem, request, till, choose, practise }: { h
     return () => clearTimeout(t)
   }, [])
   const phone = canHavePhoneWallet()
+  // At a computer, the wallet is usually on the phone.
+  const code = useMemo(() => (request && matchMedia('(hover: hover) and (pointer: fine)').matches ? renderSVG(requestLink(request, `${location.origin}${location.pathname}`), { border: 2 }) : null), [request])
   const connect = async (w: (typeof wallets)[number]) => {
     setFailed(null)
     try {
@@ -469,6 +477,12 @@ function Welcome({ head, status, problem, request, till, choose, practise }: { h
     <main className="welcome">
       <h2>{request ? (request.shares ? 'Pay your share' : `Pay ${formatAmount(request.amount)} USDCx`) : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
       <p>{request ? request.note || 'Someone sent you a payment request.' : till ? 'Open your wallet to see the bill.' : 'Pay, split bills and get paid with no payment fee.'}</p>
+      {code && (
+        <section>
+          <div className="qr" role="img" aria-label="QR code of this payment request" dangerouslySetInnerHTML={{ __html: code }} />
+          <p>Scan this with your phone to pay there, or open your wallet here.</p>
+        </section>
+      )}
       <section>
         {(failed ?? problem) && <p className="message bad">{failed ?? problem}</p>}
         {phone && <PhoneWallet head={head} network={status?.network} open={choose} />}
