@@ -76,18 +76,26 @@ export function buildSplit(utxos: Utxo[], amount: bigint, address: string, rules
 }
 
 /**
- * Sends money to an address on Cardano itself, for people who don't use HydraX. Exactly what they
- * should get is split off first, so that none of the sender's other ada goes with it.
+ * Sends money to addresses on Cardano itself, for people who don't use HydraX. Exactly what they
+ * should get is split off first, so that none of the sender's other ada goes with it. That first
+ * transaction can also pay people `inside` the head.
  */
-export function buildSend(utxos: Utxo[], payment: Payment, address: string, rules: Rules): { split: UnsignedTx | null; output: Utxo } {
-  if (payment.amount <= 0n) throw new Error('Enter an amount above zero')
-  // It rests at the sender's own address for a moment, which can need more ada than the other one.
-  const { value } = [address, payment.address].map((a) => tokenOutput(a, payment.amount, rules)).reduce((a, b) => (amountOf(b.value, 'lovelace') > amountOf(a.value, 'lovelace') ? b : a))
-  const exact = spendable(utxos).find((u) => isZero(subtract(u.value, value)))
-  if (exact) return { split: null, output: exact }
-  const { inputs, outputs } = select(utxos, [{ address, value }], address, rules)
-  const split = buildTx(inputs, outputs)
-  return { split, output: { ...outputs[0]!, ref: `${split.txId}#0` } }
+export function buildSend(utxos: Utxo[], payments: Payment[], address: string, rules: Rules, inside: Payment[] = [], note?: string): { split: UnsignedTx | null; withdrawal: UnsignedTx } {
+  if (!payments.length) throw new Error('Add someone to pay')
+  if ([...payments, ...inside].some((p) => p.amount <= 0n)) throw new Error('Enter an amount above zero')
+  const outputs = payments.map((p) => tokenOutput(p.address, p.amount, rules))
+  const need = total(outputs)
+  // The sum rests at the sender's own address for a moment, which can need more ada than the others.
+  const parcel = tokenOutput(address, amountOf(need, rules.token), rules, amountOf(need, 'lovelace'))
+  const deliver = (from: Utxo) => {
+    const [first, ...others] = outputs
+    return buildTx([from], [{ ...first!, value: addValues(first!.value, subtract(from.value, need)) }, ...others])
+  }
+  const exact = !inside.length && spendable(utxos).find((u) => isZero(subtract(u.value, parcel.value)))
+  if (exact) return { split: null, withdrawal: deliver(exact) }
+  const chosen = select(utxos, [parcel, ...inside.map((p) => tokenOutput(p.address, p.amount, rules))], address, rules)
+  const split = buildTx(chosen.inputs, chosen.outputs, note)
+  return { split, withdrawal: deliver({ ...chosen.outputs[0]!, ref: `${split.txId}#0` }) }
 }
 
 export const buildWithdrawal = (output: Utxo, toAddress: string): UnsignedTx => buildTx([output], [{ address: toAddress, value: output.value }])

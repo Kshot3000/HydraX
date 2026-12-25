@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import type { Head, PendingDeposit, Status } from '../core/api'
-import { balance, buildSplit, checkDraft, planDeposit } from '../core/payments'
+import { balance, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../core/payments'
 import { addSignatures } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
 import { leaveHead } from './leave'
@@ -61,7 +61,8 @@ export function Move({ head, status, wallet, account, done }: Props) {
 
   const withdraw = () =>
     run('Preparing', async (progress) => {
-      await leaveHead(head, wallet, buildSplit(account.utxos, parseAmount(amount), wallet.address, rules), wallet.address, progress)
+      const { split, output } = buildSplit(account.utxos, parseAmount(amount), wallet.address, rules)
+      await leaveHead(head, wallet, { split, withdrawal: buildWithdrawal(output, wallet.address) }, progress)
       setAmount(null)
       done()
       return 'Your withdrawal is on its way to your Cardano wallet.'

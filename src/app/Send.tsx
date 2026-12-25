@@ -34,6 +34,13 @@ interface Props {
 }
 
 const MAX_PEOPLE = 20
+const isAddress = (text: string, network: Status['network']) => {
+  try {
+    return !!checkAddress(text, network)
+  } catch {
+    return false
+  }
+}
 
 export function Send({ head, status, wallet, utxos, amount, request, people, nameOf, back, done }: Props) {
   const [picked, setPicked] = useState<string[]>([])
@@ -44,19 +51,21 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
   const [message, say] = useState<Parameters<Say>[0]>(null)
   const { busy, run } = useAction(say)
   const rules = rulesFor(status)
+  const list = (a: string[]) => (a.length > 2 ? `${a.length} people` : a.map(nameOf).join(' and '))
 
-  let typedAddress: string | null = null
+  // One address or several, as they come out of a list or a chat.
+  let typedAddresses: string[] = []
   let typedProblem: string | null = null
-  if (typed.trim()) {
-    try {
-      typedAddress = checkAddress(typed, status.network)
-    } catch (e) {
-      typedProblem = (e as Error).message
-    }
+  const parts = typed.split(/[\s,;]+/).filter(Boolean)
+  try {
+    typedAddresses = parts.map((a) => checkAddress(a, status.network))
+  } catch (e) {
+    typedProblem = parts.length > 1 ? `${(e as Error).message}: ${shorten(parts.find((a) => !isAddress(a, status.network))!)}` : (e as Error).message
   }
-  const to = request ? [request.to] : [...new Set([...picked, ...(typedAddress ? [typedAddress] : [])])]
+  const to = request ? [request.to] : [...new Set([...picked, ...typedAddresses])]
   const each = request?.amount ?? amount
   const total = each * BigInt(to.length || 1)
+  const tooMany = to.length > MAX_PEOPLE
 
   // Someone who has never used this head wouldn't see money sent to them there.
   const unknown = request ? '' : to.filter((a) => !(a in known)).join()
@@ -68,17 +77,22 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
       )
   }, [head, unknown])
   const only = !request && to.length === 1 ? to[0]! : null
-  const checking = only !== null && !(only in known)
-  const toCardano = only !== null && (place[only] ?? (known[only] === false ? 'cardano' : 'head')) === 'cardano'
+  const checking = !request && to.some((a) => !(a in known))
+  const goesToCardano = (a: string) => !request && (place[a] ?? (known[a] === false ? 'cardano' : 'head')) === 'cardano'
+  const outside = to.filter(goesToCardano)
+  const inside = to.filter((a) => !goesToCardano(a))
 
   const text = request ? paymentNote(request) : note?.trim() || undefined
-  const build = () => buildPayment(utxos, to.map((address) => ({ address, amount: each })), wallet.address, rules, text)
-  const send = () => buildSend(utxos, { address: only!, amount: each }, wallet.address, rules)
+  const paying = (people: string[]) => people.map((address) => ({ address, amount: each }))
+  const build = () => buildPayment(utxos, paying(to), wallet.address, rules, text)
+  const send = () => buildSend(utxos, paying(outside), wallet.address, rules, paying(inside), inside.length ? text : undefined)
 
   const ada = (() => {
     if (!to.length) return null
     try {
-      return toCardano ? amountOf(send().output.value, 'lovelace') : build().outputs.slice(0, to.length).reduce((n, o) => n + amountOf(o.value, 'lovelace'), 0n)
+      const { split, withdrawal } = outside.length ? send() : { split: build(), withdrawal: null }
+      const given = [...(withdrawal?.outputs ?? []), ...(split?.outputs ?? []).slice(withdrawal ? 1 : 0).slice(0, inside.length)]
+      return given.reduce((n, o) => n + amountOf(o.value, 'lovelace'), 0n)
     } catch {
       return null
     }
@@ -89,12 +103,20 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
     void run('Checking', async (progress) => {
       const who = to.length === 1 ? nameOf(to[0]!) : `${to.length} people`
       const stranger = only && nameOf(only) === shorten(only) ? { stranger: only } : {}
-      if (toCardano) {
-        await leaveHead(head, wallet, send(), only!, progress)
-        return done({ amount: total, title: `On its way to ${who}`, detail: 'It arrives in their Cardano wallet, usually within minutes.', ...stranger })
+      if (outside.length) {
+        let paid = false
+        try {
+          await leaveHead(head, wallet, send(), progress, () => (paid = true))
+        } catch (e) {
+          if (!paid || !inside.length) throw e
+          // Trying again must not pay the others twice.
+          setPicked(outside)
+          setTyped('')
+          throw new Error(`${list(inside)} got paid, but the rest may not have been sent: ${(e as Error).message}. Check your history before you try again.`)
+        }
+        const detail = only ? 'It arrives in their Cardano wallet, usually within minutes.' : inside.length ? `${list(inside)} got it right away. ${list(outside)} will get it in a Cardano wallet, usually within minutes.` : 'It arrives in their Cardano wallets, usually within minutes.'
+        return done({ amount: total, title: `On its way to ${who}`, detail, ...stranger })
       }
-      const newcomer = to.length > 1 && to.find((a) => known[a] === false)
-      if (newcomer) throw new Error(`${nameOf(newcomer)} hasn’t used HydraX yet. Pay them on their own, so it goes to their Cardano wallet.`)
       const tx = build()
       progress('Confirm in your wallet')
       const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
@@ -148,19 +170,19 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
       )}
       <Field
         id="to"
-        label={people.length ? 'Or any Cardano address' : 'Cardano address'}
+        label={people.length ? 'Or any Cardano address, or several' : 'Cardano address, or several'}
         placeholder={status.network === 'mainnet' ? 'addr1…' : 'addr_test1…'}
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
-        aria-invalid={!!typedProblem}
-        hint={typedProblem}
+        aria-invalid={!!typedProblem || tooMany}
+        hint={typedProblem ?? (tooMany ? `You can pay up to ${MAX_PEOPLE} people at once` : typedAddresses.length === 1 && 'Paste more addresses after it to pay several people.')}
         suffix={
           <button type="button" className="quiet" onClick={() => (typed ? setTyped('') : void paste())}>
             {typed ? 'Clear' : 'Paste'}
           </button>
         }
       />
-      {!toCardano &&
+      {(!to.length || inside.length > 0) &&
         (note === null ? (
           <button type="button" className="quiet start" onClick={() => setNote('')}>
             Add a note
@@ -172,14 +194,20 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
         <Message message={message} />
         {only && !checking && (
           <p className="where">
-            {toCardano ? 'Goes to their Cardano wallet, usually within minutes.' : known[only] ? 'Arrives in their HydraX right away.' : 'Stays in HydraX until they open it with this address.'}{' '}
-            <button type="button" className="quiet" onClick={() => setPlace({ ...place, [only]: toCardano ? 'head' : 'cardano' })}>
-              {toCardano ? 'Send to HydraX instead' : 'Send to Cardano instead'}
+            {outside.length ? 'Goes to their Cardano wallet, usually within minutes.' : known[only] ? 'Arrives in their HydraX right away.' : 'Stays in HydraX until they open it with this address.'}{' '}
+            <button type="button" className="quiet" onClick={() => setPlace({ ...place, [only]: outside.length ? 'head' : 'cardano' })}>
+              {outside.length ? 'Send to HydraX instead' : 'Send to Cardano instead'}
             </button>
           </p>
         )}
+        {!only && outside.length > 0 && !checking && (
+          <p className="where">
+            {inside.length > 0 && `${list(inside)} ${inside.length === 1 ? 'gets' : 'get'} it right away. `}
+            {list(outside)} {outside.length === 1 ? 'gets' : 'get'} it in a Cardano wallet, usually within minutes.
+          </p>
+        )}
         <Cost ada={ada} />
-        <button className="main" disabled={!to.length || checking || !!busy || !status.ready}>
+        <button className="main" disabled={!to.length || !!typedProblem || tooMany || checking || !!busy || !status.ready}>
           {busy ?? button}
         </button>
       </div>

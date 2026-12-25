@@ -43,7 +43,7 @@ afterAll(() => {
 
 test('a deposit made on Cardano can be spent in the head', async () => {
   const wallet = onCardano(alice.address)
-  const plan = planDeposit(wallet, 100_000_000n, 10_000_000n, alice.address, rules)
+  const plan = planDeposit(wallet, 100_000_000n, 40_000_000n, alice.address, rules)
   const draft = await post('/api/deposit/draft', plan)
   expect(draft.error).toBeUndefined()
   checkDraft(draft.cborHex, plan, wallet.map((u) => u.ref))
@@ -73,12 +73,22 @@ test('part of a balance can be withdrawn to Cardano', async () => {
     expect(latest.pending).toBeUndefined()
   })
   // She also pays Carol, who only has a Cardano wallet.
-  const send = buildSend(await money(alice.address), { address: carol.address, amount: 5_000_000n }, alice.address, rules)
+  const send = buildSend(await money(alice.address), [{ address: carol.address, amount: 5_000_000n }], alice.address, rules)
   expect(await post('/api/pay', { cborHex: alice.sign(send.split!.hex) })).toEqual({ confirmed: true })
-  expect(await post('/api/withdraw', { cborHex: alice.sign(buildWithdrawal(send.output, carol.address).hex) })).toEqual({})
+  expect(await post('/api/withdraw', { cborHex: alice.sign(send.withdrawal.hex) })).toEqual({})
   await soon(() => expect(sum(onCardano(carol.address))).toBe(5_000_000n))
   await soon(async () => expect((await get(`/api/activity?addresses=${alice.address}`))[0]).toMatchObject({ amount: '-5000000', others: [carol.address] }))
   // The head goes on working, and Bob can withdraw all he has.
   expect(await post('/api/withdraw', { cborHex: bob.sign(buildWithdrawal(output, bob.address).hex) })).toEqual({})
   await soon(() => expect(sum(onCardano(bob.address))).toBe(30_000_000n))
+}, 100_000)
+
+test('one send reaches twenty Cardano wallets', async () => {
+  const net = Array.from({ length: 20 }, (_, i) => person(100 + i).address)
+  const send = buildSend(await money(alice.address), net.map((address) => ({ address, amount: 1_000_000n })), alice.address, rules, [{ address: bob.address, amount: 2_000_000n }])
+  expect(await post('/api/pay', { cborHex: alice.sign(send.split!.hex) })).toEqual({ confirmed: true })
+  expect(await post('/api/withdraw', { cborHex: alice.sign(send.withdrawal.hex) })).toEqual({})
+  await soon(() => expect(sum(onCardano(net[19]!))).toBe(1_000_000n))
+  for (const address of net) expect(sum(onCardano(address))).toBe(1_000_000n)
+  expect(sum(await money(bob.address))).toBe(2_000_000n)
 }, 100_000)

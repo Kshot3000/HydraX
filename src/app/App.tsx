@@ -419,7 +419,7 @@ function History({ activity, nameOf }: { activity: Activity[] | undefined; nameO
   const title = (a: Activity) => {
     if (a.kind === 'deposit') return 'Added from Cardano'
     if (a.kind === 'withdrawal') {
-      const who = a.others.length ? `${nameOf(a.others[0]!)}, on Cardano` : 'Cardano'
+      const who = a.others.length > 1 ? `${a.others.length} people, on Cardano` : a.others.length ? `${nameOf(a.others[0]!)}, on Cardano` : 'Cardano'
       return a.pending ? `On its way to ${who}` : a.others.length ? who : 'Withdrawn to Cardano'
     }
     if (!a.others.length) return 'Unknown'

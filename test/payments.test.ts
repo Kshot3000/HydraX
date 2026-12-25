@@ -75,9 +75,9 @@ test('withdraws part of a balance', async () => {
 
 test('sends to someone who only has a Cardano wallet, without giving away spare ada', async () => {
   const head = await headWith(10_000_000n, 100_000_000n)
-  const { split, output } = buildSend(await head.utxos([alice.address]), { address: carol.address, amount: 15_000_000n }, alice.address, rules)
+  const { split, withdrawal } = buildSend(await head.utxos([alice.address]), [{ address: carol.address, amount: 15_000_000n }], alice.address, rules)
   await head.pay(alice.sign(split!.hex))
-  await head.withdraw(alice.sign(buildWithdrawal(output, carol.address).hex))
+  await head.withdraw(alice.sign(withdrawal.hex))
   expect((await head.activity([alice.address]))[0]).toMatchObject({ kind: 'withdrawal', amount: -15_000_000n, others: [carol.address], pending: true })
   await new Promise((r) => setTimeout(r, 20))
   const got = head.cardanoUtxos([carol.address])
@@ -87,12 +87,34 @@ test('sends to someone who only has a Cardano wallet, without giving away spare 
   expect((await head.activity([alice.address]))[0]!.pending).toBeUndefined()
 })
 
+test('sends to several Cardano wallets at once, and pays someone in the head along the way', async () => {
+  const head = await headWith(20_000_000n, 100_000_000n)
+  const dave = person(4)
+  const each = (p: typeof bob, amount = 15_000_000n) => ({ address: p.address, amount })
+  const before = await head.utxos([alice.address])
+  const { split, withdrawal } = buildSend(before, [each(carol), each(dave, 5_000_000n)], alice.address, rules, [each(bob)], 'Prizes')
+  expect(isZero(subtract(sum(withdrawal.outputs), split!.outputs[0]!.value))).toBe(true)
+  await head.pay(alice.sign(split!.hex))
+  await head.withdraw(alice.sign(withdrawal.hex))
+  expect(balance(await head.utxos([bob.address]), token)).toBe(15_000_000n)
+  expect(balance(await head.utxos([alice.address]), token)).toBe(65_000_000n)
+  expect((await head.activity([alice.address])).map((a) => [a.kind, a.amount, a.others])).toEqual([
+    ['withdrawal', -20_000_000n, [carol.address, dave.address]],
+    ['payment', -15_000_000n, [bob.address]],
+  ])
+  await new Promise((r) => setTimeout(r, 20))
+  for (const [p, amount] of [[carol, 15_000_000n], [dave, 5_000_000n]] as const) expect(balance(head.cardanoUtxos([p.address]), token)).toBe(amount)
+  // Money already in one piece of the right size needs no split.
+  const parcel = utxo(alice.address, split!.outputs[0]!.value)
+  expect(buildSend([parcel], [each(carol), each(dave, 5_000_000n)], alice.address, rules).split).toBeNull()
+})
+
 test('money sent to Cardano carries enough ada at both addresses', () => {
   // The address of a phone wallet has two parts, so it is longer and needs more ada.
   const long = addressFromBytes(concat(Uint8Array.of(0), parseAddress(alice.address).bytes.slice(1), new Uint8Array(28)))
   for (const [from, to] of [[long, carol.address], [alice.address, long]] as const) {
-    const { split, output } = buildSend([utxo(from, { lovelace: 10_000_000n, [token]: 40_000_000n })], { address: to, amount: 15_000_000n }, from, rules)
-    for (const o of [...split!.outputs, ...buildWithdrawal(output, to).outputs]) expect(o.value.lovelace).toBeGreaterThanOrEqual(minLovelace(o, rules.coinsPerByte))
+    const { split, withdrawal } = buildSend([utxo(from, { lovelace: 10_000_000n, [token]: 40_000_000n })], [{ address: to, amount: 15_000_000n }], from, rules)
+    for (const o of [...split!.outputs, ...withdrawal.outputs]) expect(o.value.lovelace).toBeGreaterThanOrEqual(minLovelace(o, rules.coinsPerByte))
   }
 })
 
