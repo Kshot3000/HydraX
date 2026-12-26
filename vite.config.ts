@@ -57,11 +57,28 @@ function installable(): Plugin {
   }
 }
 
+/** What chats and social networks show for a link. They need full addresses, so there is no card without one. */
 function linkPreview(): Plugin {
   const site = process.env.VITE_SITE_URL?.replace(/\/?$/, '/')
-  const tags = { 'og:type': 'website', 'og:url': site, 'og:title': 'HydraX', 'og:description': 'Send dollars as easily as a text, with USDCx on Cardano.', 'og:image': `${site}social.jpg`, 'twitter:card': 'summary_large_image' }
+  const text: Record<string, string> = {
+    '/index.html': 'Send dollars as easily as a text, with USDCx on Cardano.',
+    '/app.html': 'Pay, split bills and get paid in USDCx on Cardano, with no payment fee.',
+  }
+  const card = (path: string) => ({
+    'og:type': 'website',
+    'og:site_name': 'HydraX',
+    // Payment links and practice mode have an address of their own, so only the website names one.
+    ...(path === '/index.html' && { 'og:url': site }),
+    'og:title': 'HydraX',
+    'og:description': text[path],
+    'og:image': `${site}share.jpg`,
+    'og:image:width': '1200',
+    'og:image:height': '630',
+    'og:image:alt': 'The HydraX app on a phone, ready to pay 12.50 USDCx',
+    'twitter:card': 'summary_large_image',
+  })
   return {
     name: 'link-preview',
-    transformIndexHtml: (_, { path }) => (site && path === '/index.html' ? Object.entries(tags).map(([property, content]) => ({ tag: 'meta', attrs: { [property.startsWith('og:') ? 'property' : 'name']: property, content } })) : []),
+    transformIndexHtml: (_, { path }) => (site && text[path] ? Object.entries(card(path)).map(([property, content]) => ({ tag: 'meta', attrs: { [property.startsWith('og:') ? 'property' : 'name']: property, content } })) : []),
   }
 }
