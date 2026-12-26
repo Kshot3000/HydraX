@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import type { Activity } from '../core/ledger'
+import { RepeatChoice } from './Repeats'
 import { formatAmount } from '../core/value'
 import { MAX_REQUEST_NOTE, MAX_SHARES, MAX_SPLIT, type PaymentRequest, paidShares, payersOf, reminder, requestLink, shareOf, splitUp } from './paymentLink'
 import { EditShares } from './Shares'
@@ -31,7 +32,7 @@ export function Ask({ request, total, change, activity, nameOf, names, back, bas
   const payers = payersOf(request, activity)
   const paid = payers.length >= request.people
   const ways = request.split ?? 1
-  const split = (n: number) => change({ ...request, amount: shareOf(total!, n), people: Math.max(n - 1, 1), split: n, shares: undefined })
+  const split = (n: number) => change({ ...request, amount: shareOf(total!, n), people: Math.max(n - 1, 1), split: n, shares: undefined, repeat: undefined })
   const open = total !== null && payers.length === 0
 
   const { shares } = request
@@ -39,7 +40,7 @@ export function Ask({ request, total, change, activity, nameOf, names, back, bas
 
   if (paid)
     return (
-      <Done amount={shares ? request.amount : request.amount * BigInt(request.people)} title={`Paid by ${(shares ? shares.map((s) => s.name) : [...new Set(payers)].map(nameOf)).join(' and ')}`} detail={request.note} close={back} />
+      <Done amount={shares ? request.amount : request.amount * BigInt(request.people)} title={`Paid by ${(shares ? shares.map((s) => s.name) : [...new Set(payers)].map(nameOf)).join(' and ')}`} detail={request.repeat ? `This was the first of ${request.repeat.times} payments. The next one is due in a ${request.repeat.every}.` : request.note} close={back} />
     )
   if (editing && open)
     return (
@@ -69,6 +70,7 @@ export function Ask({ request, total, change, activity, nameOf, names, back, bas
           <strong>{formatAmount(request.amount)}</strong>
           USDCx{shares ? ' in all' : ways > 1 && ' each'}
           {request.note && !open && ` for ${request.note}`}
+          {request.repeat && `, every ${request.repeat.every}, ${request.repeat.times} times`}
         </p>
         {atTill && <p className={atTill === 'failed' ? 'state bad' : 'on-till'}>{atTill === 'shown' ? 'On your till. Ask them to tap the sticker.' : 'Your till can’t be reached. Let them scan this code.'}</p>}
       </div>
@@ -117,6 +119,7 @@ export function Ask({ request, total, change, activity, nameOf, names, back, bas
               {shares ? 'Change who pays what' : 'Not everyone pays the same?'}
             </button>
           )}
+          {ways === 1 && <RepeatChoice plan={request.repeat ?? null} change={(repeat) => change({ ...request, repeat: repeat ?? undefined })} />}
           <input className="line" id="ask-note" aria-label="What it’s for" placeholder="What’s it for?" maxLength={MAX_REQUEST_NOTE} value={request.note} onChange={(e) => change({ ...request, note: e.target.value })} autoComplete="off" />
         </>
       )}

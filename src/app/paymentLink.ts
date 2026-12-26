@@ -1,5 +1,6 @@
 import type { Activity } from '../core/ledger'
 import { type Network, checkAddress } from '../core/network'
+import { type Every, MAX_TIMES, type RepeatPlan, refOf } from '../core/repeat'
 import { tillId } from '../core/till'
 import { MAX_NOTE_BYTES } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
@@ -15,6 +16,8 @@ export interface PaymentRequest {
   people: number
   /** How many ways the bill was split, counting the person asking. Not part of the link. */
   split?: number
+  /** Asks one person to pay `amount` again and again, a set number of times. */
+  repeat?: RepeatPlan
   /** Who pays what, when the shares differ. */
   shares?: Share[]
 }
@@ -47,12 +50,13 @@ export function newRequest(to: string, amount: bigint, note: string, people = 1)
 }
 
 /** One person's part of an unequal split, as a request of its own. The end of its reference says whose it is. */
-export const shareRequest = (r: PaymentRequest, i: number): PaymentRequest => ({ to: r.to, amount: r.shares![i]!.amount, note: r.note, ref: r.ref.slice(0, 8) + i.toString(16).padStart(2, '0'), people: 1 })
+export const shareRequest = (r: PaymentRequest, i: number): PaymentRequest => ({ to: r.to, amount: r.shares![i]!.amount, note: r.note, ref: refOf(r.ref, i), people: 1 })
 
 /** Who has paid a request, found by the reference that comes back in the payment's note. */
 export function payersOf(r: PaymentRequest, activity: Activity[]): string[] {
   if (r.shares) return paidShares(r, activity).filter((a) => a !== null)
-  return activity.filter((a) => a.kind === 'payment' && a.amount >= r.amount && a.note?.endsWith(`#${r.ref}`)).map((a) => a.others[0] ?? '')
+  const { ref } = r.repeat ? { ref: refOf(r.ref, 0) } : r
+  return activity.filter((a) => a.kind === 'payment' && a.amount >= r.amount && a.note?.endsWith(`#${ref}`)).map((a) => a.others[0] ?? '')
 }
 /** For each share, the address that paid it. */
 export const paidShares = (r: PaymentRequest, activity: Activity[]): (string | null)[] => r.shares!.map((_, i) => payersOf(shareRequest(r, i), activity)[0] ?? null)
@@ -75,7 +79,7 @@ export const splitUp = (shares: Share[]) => ({ shares, amount: shares.reduce((n,
 
 export function requestLink(r: PaymentRequest, base: string): string {
   const plain = (n: bigint) => formatAmount(n, 0).replace(/,/g, '')
-  const q = new URLSearchParams({ to: r.to, ...(!r.shares && { amount: plain(r.amount) }), note: r.note, ref: r.ref, ...(!r.shares && r.people > 1 && { people: String(r.people) }) })
+  const q = new URLSearchParams({ to: r.to, ...(!r.shares && { amount: plain(r.amount) }), note: r.note, ref: r.ref, ...(!r.shares && r.people > 1 && { people: String(r.people) }), ...(r.repeat && { every: r.repeat.every, times: String(r.repeat.times) }) })
   for (const s of r.shares ?? []) {
     q.append('who', s.name)
     q.append('owes', plain(s.amount))
@@ -98,7 +102,12 @@ export function readRequest(hash: string, network: Network): PaymentRequest | nu
   }
   const request = { ...base, amount: parseAmount(q.get('amount') ?? ''), people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
   if (request.amount <= 0n) throw new Error('This payment link has no amount')
-  return request
+  const every = q.get('every')
+  if (every === null) return request
+  // Taking it for a single payment would hide what is being asked.
+  const times = Number(q.get('times'))
+  if (!['week', 'month'].includes(every) || !Number.isInteger(times) || times < 2 || times > MAX_TIMES) throw new Error('This payment link is incomplete')
+  return { ...request, people: 1, repeat: { every: every as Every, times } }
 }
 
 /** What a till's sticker says. It never changes, so the same sticker serves every sale. */

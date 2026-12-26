@@ -6,8 +6,7 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Repeat payments and subscriptions,** approved by the payer within a limit.
-2. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+1. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ### What a phone tap can't do
 
@@ -30,6 +29,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- Payments that repeat every week or month, a set number of times that the payer approves, also from a payment link. Each date is paid once, even after an interruption. Checked with phone wallets on a real Hydra node by moving the phone's clock. Paying while the app is closed would need a contract.
 - The ada that travels with a payment goes back to the payer when the receiver uses a HydraX phone wallet and has about 3 ada or more left. Their app proves who paid from the signed payment. Passed on a real Hydra node. Browser wallets don't do this, because they ask for every signature.
 - The server keeps the newest 20,000 payments on disk, so receipts and shop checks survive a restart, a new head or a lost node
 - A receipt for every payment, and the whole history as a CSV file with a line for each person

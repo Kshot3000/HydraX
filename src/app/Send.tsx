@@ -2,13 +2,16 @@ import { type FormEvent, useEffect, useState } from 'react'
 import type { Head, Status } from '../core/api'
 import { USDCX, checkAddress } from '../core/network'
 import { buildPayment, buildSend } from '../core/payments'
+import type { RepeatPlan } from '../core/repeat'
 import { MAX_NOTE_BYTES, addSignatures } from '../core/tx'
 import { type Utxo, amountOf, formatAmount } from '../core/value'
 import { spending } from './exclusive'
 import { leaveHead } from './leave'
-import { type PaymentRequest, paymentNote } from './paymentLink'
+import { type PaymentRequest, newRequest, paymentNote } from './paymentLink'
+import { RepeatChoice, promise } from './Repeats'
 import type { Contact } from './saved'
 import { Face, Field, Message, type Say, Top, shorten, useAction } from './ui'
+import type { RepeatPayments } from './useRepeats'
 import type { Wallet } from './wallets'
 
 export const rulesFor = (s: Status) => ({ token: USDCX[s.network], coinsPerByte: s.coinsPerByte })
@@ -28,6 +31,7 @@ interface Props {
   utxos: Utxo[]
   amount: bigint
   request: PaymentRequest | null
+  repeats: RepeatPayments
   people: Contact[]
   nameOf: (address: string) => string
   back: () => void
@@ -43,12 +47,13 @@ const isAddress = (text: string, network: Status['network']) => {
   }
 }
 
-export function Send({ head, status, wallet, utxos, amount, request, people, nameOf, back, done }: Props) {
+export function Send({ head, status, wallet, utxos, amount, request, repeats, people, nameOf, back, done }: Props) {
   const [picked, setPicked] = useState<string[]>([])
   const [typed, setTyped] = useState('')
   const [note, setNote] = useState<string | null>(null)
   const [known, setKnown] = useState<Record<string, boolean>>({})
   const [place, setPlace] = useState<Record<string, 'head' | 'cardano'>>({})
+  const [chosen, choosePlan] = useState<RepeatPlan | null>(null)
   const [message, say] = useState<Parameters<Say>[0]>(null)
   const { busy, run } = useAction(say)
   const rules = rulesFor(status)
@@ -83,6 +88,8 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
   const outside = to.filter(goesToCardano)
   const inside = to.filter((a) => !goesToCardano(a))
 
+  // Withdrawals cost the head a Cardano transaction, so only payments inside it repeat.
+  const plan = request ? request.repeat : only && !outside.length ? chosen : null
   const text = request ? paymentNote(request) : note?.trim() || undefined
   const paying = (people: string[]) => people.map((address) => ({ address, amount: each }))
   const build = (from = utxos) => buildPayment(from, paying(to), wallet.address, rules, text)
@@ -104,6 +111,13 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
     void run('Checking', async (progress) => {
       const who = to.length === 1 ? nameOf(to[0]!) : `${to.length} people`
       const stranger = only && nameOf(only) === shorten(only) ? { stranger: only } : {}
+      if (plan) {
+        const { ref, note: what } = request ?? newRequest(only!, amount, note ?? '')
+        progress('Paying')
+        const confirmed = await repeats.start(wallet, { ref, to: to[0]!, amount: each, note: what, ...plan, start: repeats.now(), done: 0 })
+        const detail = `${confirmed ? `The first of ${plan.times} payments. The next one is due in a ${plan.every}.` : 'The first payment isn’t confirmed yet. HydraX will look into it by itself.'} You can stop at any time under your balance.`
+        return done({ amount: each, title: `${confirmed ? 'Paid to' : 'Sent to'} ${who}`, detail, ...stranger })
+      }
       if (outside.length) {
         let paid = false
         try {
@@ -129,7 +143,7 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
     })
   }
 
-  const button = !to.length ? 'Choose who to pay' : request || to.length === 1 ? `Pay ${request ? formatAmount(total) : nameOf(to[0]!)}` : `Pay ${to.length} people, ${formatAmount(total)}`
+  const button = !to.length ? 'Choose who to pay' : plan ? `Pay ${formatAmount(each)} every ${plan.every}` : request || to.length === 1 ? `Pay ${request ? formatAmount(total) : nameOf(to[0]!)}` : `Pay ${to.length} people, ${formatAmount(total)}`
 
   if (request)
     return (
@@ -143,6 +157,7 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
           <small className="address">{request.to}</small>
         </div>
         <Message message={message} />
+        {plan && <p className="promise">{promise(each, plan)}</p>}
         <Cost ada={ada} stays />
         <button className="main" disabled={!!busy || !status.ready}>
           {busy ?? button}
@@ -193,8 +208,10 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
         ) : (
           <Field id="note" label="Note" maxLength={MAX_NOTE_BYTES} value={note} onChange={(e) => setNote(e.target.value)} hint="They and the head’s operators can read this." autoFocus />
         ))}
+      {only && !checking && !outside.length && <RepeatChoice plan={chosen} change={choosePlan} />}
       <div className="foot">
         <Message message={message} />
+        {plan && <p className="promise">{promise(each, plan)}</p>}
         {only && !checking && (
           <p className="where">
             {outside.length ? 'Goes to their Cardano wallet, usually within minutes.' : known[only] ? 'Arrives in their HydraX right away.' : 'Stays in HydraX until they open it with this address.'}{' '}

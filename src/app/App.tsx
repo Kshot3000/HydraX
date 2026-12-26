@@ -14,6 +14,7 @@ import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
 import { type Receipt, Send, rulesFor } from './Send'
 import { PayList } from './PayList'
+import { RepeatList, needsYou } from './Repeats'
 import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
@@ -23,6 +24,7 @@ import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveR
 import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
 import { useAdaBack } from './useAdaBack'
+import { useRepeats } from './useRepeats'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
 
@@ -89,7 +91,9 @@ const MAX_OPEN_REQUESTS = 20
 function Shell({ head, wallet, people, friends = [], choose, leave, practise, addPhone }: ShellProps) {
   const { status, account, error, refresh } = useHead(head, wallet)
   const practice = people.length > 0
+  const repeats = useRepeats(head, practice ? people : wallet ? [wallet] : [], status && rulesFor(status), account, practice)
   // In practice mode everyone's app is open. A browser wallet would ask for every signature, so it's left alone.
+  // This comes after the repeat payments, because whichever is first may spend the wallet's money.
   useAdaBack(head, practice ? people : wallet?.phrase ? [wallet] : [], status && rulesFor(status), account)
   const [view, setView] = useState<View>('home')
   const [amount, setAmount] = useState('')
@@ -166,7 +170,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const mine = (wallet && requests[wallet.address]) ?? []
   const shown = asking && mine.find((r) => r.ref === asking.ref)
   const myTill = wallet ? tills[wallet.address] : undefined
-  const bill = myTill && view === 'ask' && shown && !shown.shares && payersOf(shown, account?.activity ?? []).length < shown.people ? shown : null
+  const bill = myTill && view === 'ask' && shown && !shown.shares && !shown.repeat && payersOf(shown, account?.activity ?? []).length < shown.people ? shown : null
   const billText = bill && toJson(bill)
   const sending = useRef(Promise.resolve())
   useEffect(() => {
@@ -230,6 +234,8 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
   // USDCx that someone sent to the phone wallet's address on Cardano.
   const waiting = !!wallet.phrase && !!account?.cardano && balance(account.cardano, USDCX[status.network]) > 0n
+  const myRepeats = repeats.all[wallet.address] ?? []
+  const due = myRepeats.filter((r) => needsYou(r, wallet, practice, repeats))
   const safe = !wallet.phrase || backedUp || isBackedUp(wallet.address)
 
   const keep = (list: PaymentRequest[]) => {
@@ -264,17 +270,22 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             </button>
             {linkProblem && <p className="message bad">{linkProblem}</p>}
             {till && <p className="to">To {nameOf(till.to)}</p>}
-            {!till && !safe && !!held && !unpaid[0] && !waiting && (
+            {!till && due[0] && (
+              <button type="button" className="open" onClick={() => show('wallet')}>
+                {due.length > 1 ? `${due.length} repeat payments are due` : `${formatAmount(due[0].amount)} to ${nameOf(due[0].to)} is due`}
+              </button>
+            )}
+            {!till && !due[0] && !safe && !!held && !unpaid[0] && !waiting && (
               <button type="button" className="open" onClick={() => show('wallet')}>
                 Back up your wallet
               </button>
             )}
-            {!till && waiting && !unpaid[0] && (
+            {!till && !due[0] && waiting && !unpaid[0] && (
               <button type="button" className="open" onClick={() => show('wallet')}>
                 Add {formatAmount(balance(account.cardano!, USDCX[status.network]))} from Cardano
               </button>
             )}
-            {!till && unpaid[0] && (
+            {!till && !due[0] && unpaid[0] && (
               <button type="button" className="open" onClick={() => (setAsking({ ref: unpaid[0]!.ref, total: null }), show('ask'))}>
                 {unpaid[0].note || 'Your request'}: {payersOf(unpaid[0], account?.activity ?? []).length} of {unpaid[0].people} paid
               </button>
@@ -292,6 +303,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
             utxos={account.utxos}
             amount={readAmount(amount)}
             request={toPay}
+            repeats={repeats}
             people={payable}
             nameOf={nameOf}
             back={home}
@@ -359,6 +371,12 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           <details className="move" open={waiting || !!account.deposits.length}>
             <summary>{waiting ? `${formatAmount(balance(account.cardano!, USDCX[status.network]))} USDCx to add from Cardano` : 'Add or withdraw'}</summary>
             <Move key={wallet.address} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />
+          </details>
+        )}
+        {myRepeats.length > 0 && (
+          <details className="move" key={`repeats ${wallet.address}`} open={due.length > 0}>
+            <summary>Repeat payments</summary>
+            <RepeatList repeats={repeats} wallet={wallet} nameOf={nameOf} practice={practice} refresh={() => void refresh()} />
           </details>
         )}
         {account && (
@@ -453,7 +471,7 @@ function Welcome({ head, status, problem, request, till, choose, practise }: { h
   }
   return (
     <main className="welcome">
-      <h2>{request ? (request.shares ? 'Pay your share' : `Pay ${formatAmount(request.amount)} USDCx`) : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
+      <h2>{request ? (request.shares ? 'Pay your share' : `Pay ${formatAmount(request.amount)} USDCx${request.repeat ? ` every ${request.repeat.every}` : ''}`) : till ? `Pay ${till.name}` : 'Pay anyone in USDCx, right away'}</h2>
       <p>{request ? request.note || 'Someone sent you a payment request.' : till ? 'Open your wallet to see the bill.' : 'Pay, split bills and get paid with no payment fee.'}</p>
       {code && (
         <section>

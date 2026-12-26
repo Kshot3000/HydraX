@@ -11,7 +11,8 @@ import { toHydraUtxo, writeHydra } from '../../server/hydra'
 import { findAdaBack } from '../../src/core/adaBack'
 import { type Head, type Status, readOut } from '../../src/core/api'
 import { buildPayment, buildSplit, buildWithdrawal } from '../../src/core/payments'
-import { buildTx, minLovelace } from '../../src/core/tx'
+import { type Repeat, payNext } from '../../src/core/repeat'
+import { buildTx, decodeTx, minLovelace } from '../../src/core/tx'
 import { type Utxo, addValues, subtract } from '../../src/core/value'
 import { person, rules, token, utxo } from '../helpers'
 
@@ -80,6 +81,27 @@ test('the ada that came with a payment goes back, checked against the signed pay
   expect(await findAdaBack(head, bob.address, [bob.address], rules, new Set())).toBeNull()
 })
 
+test('a repeat payment goes out once per date, and the same signed payment is refused a second time', async () => {
+  const head = {
+    utxos: async (a: string[]) => (await get(`/api/utxos?addresses=${a}`)).map(readOut),
+    activity: async (a: string[]) => (await get(`/api/activity?addresses=${a}&all=yes`)).map((x: Record<string, string>) => ({ ...x, amount: BigInt(x.amount!), lovelace: BigInt(x.lovelace!) })),
+    pay: async (hex: string) => (await post('/api/pay', hex)).confirmed as boolean,
+  } as unknown as Head
+  let kept: Repeat = { ref: 'a1b2c3d400', to: bob.address, amount: 1_000_000n, note: 'Rent', every: 'month', times: 2, start: 0, done: 0 }
+  let signed = ''
+  const payer = { head, address: alice.address, addresses: [alice.address], rules, lag: 100, sign: async (tx: { hex: string }) => (signed = alice.sign(tx.hex)), save: (r: Repeat) => void (kept = r) }
+  await payNext(kept, payer)
+  expect(kept).toMatchObject({ done: 1, sending: undefined })
+  // The app closed after sending, before it could note that it was paid.
+  const { txId, inputs } = { txId: decodeTx(signed).txId, inputs: decodeTx(signed).inputs }
+  kept = { ...kept, done: 0, sending: { hex: signed, txId, inputs } }
+  const before = (await get(`/api/activity?addresses=${bob.address}&all=yes`)).length
+  await payNext(kept, payer)
+  expect(kept.done).toBe(1)
+  expect((await get(`/api/activity?addresses=${bob.address}&all=yes`)).length).toBe(before)
+  expect((await post('/api/pay', signed)).confirmed).toBeUndefined()
+})
+
 test('the node agrees with the app about the least ada, and refuses bad payments', async () => {
   const mine = await money(alice.address)
   const pay = (lovelace: bigint) => {
@@ -115,7 +137,7 @@ test('history survives a restart of the node, without duplicates', async () => {
 test('history survives a restart of the server, and losing the node', async () => {
   const path = `/api/activity?addresses=${bob.address}`
   const before = await get(path)
-  expect(before).toHaveLength(4)
+  expect(before).toHaveLength(5)
   app.stop()
   docker('rm', '-f', NAME)
   app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })

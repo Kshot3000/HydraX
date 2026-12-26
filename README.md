@@ -86,6 +86,7 @@ Facts worth knowing before you rely on it:
 
 - **Who can take the money.** Every head operator must approve each change, so balances are safe while at least one operator is honest. A single-operator head means trusting that operator completely.
 - **Ada travels with every payment.** Cardano requires about 1.2 ada in every output that holds a token, and Hydra keeps that rule. When the recipient uses a HydraX phone wallet and has about 3 ada or more left without it, their app sends that ada back to the payer the next time it is open. It checks the signed payment itself to see who paid, so a dishonest server can't redirect the ada. Browser wallets ask for every signature, so there the recipient keeps the ada, as with payments out to Cardano.
+- **Repeat payments need the app.** The payer approves an amount, how often, and how many times. HydraX holds no keys, so a phone wallet makes each payment when the app is open on or after its date, and a browser wallet asks for a signature. The schedule stays on that device. After several missed dates the payer decides whether to pay or skip them.
 - **Deposits take a little over an hour** with Hydra's standard settings. Withdrawals take a Cardano transaction.
 - **Mainnet is off** unless you set `ALLOW_MAINNET=yes`.
 
