@@ -23,9 +23,12 @@ export function tokenOutput(address: string, amount: bigint, rules: Rules, lovel
   return out
 }
 
-/** Picks what to spend for `wanted`, and returns the outputs with any change added. */
-function select(utxos: Utxo[], wanted: TxOut[], changeAddress: string, rules: Rules): { inputs: Utxo[]; outputs: TxOut[] } {
-  const need = total(wanted)
+/**
+ * Picks what to spend for `wanted`, and returns the outputs with any change added. In a trade, `unlocked` is what a
+ * contract releases on top, and the outputs must be exactly as wanted.
+ */
+export function select(utxos: Utxo[], wanted: TxOut[], changeAddress: string, rules: Rules, unlocked?: Value): { inputs: Utxo[]; outputs: TxOut[] } {
+  const need = subtract(total(wanted), unlocked ?? {})
   const short = subtract(need, total(spendable(utxos)))
   if (amountOf(short, rules.token) > 0n) throw new Error(`You need ${formatAmount(amountOf(short, rules.token))} more USDCx for this`)
 
@@ -48,7 +51,7 @@ function select(utxos: Utxo[], wanted: TxOut[], changeAddress: string, rules: Ru
   }
   // Too little ada is left for an output of its own, so it travels with the first payment.
   const change = subtract(total(inputs), need)
-  if (inputs.length && !hasNegative(change) && onlyAda(change)) {
+  if (!unlocked && inputs.length && !hasNegative(change) && onlyAda(change)) {
     const [first, ...others] = wanted
     return { inputs, outputs: [{ ...first!, value: addValues(first!.value, change) }, ...others] }
   }

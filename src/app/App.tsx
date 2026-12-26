@@ -23,10 +23,12 @@ import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, 
 import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedPayout, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
+import { Trade } from './Trade'
+import { offerAddress } from '../core/trade'
 import { useAdaBack } from './useAdaBack'
 import { useRepeats } from './useRepeats'
 import { useHead } from './useHead'
-import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
+import { type Wallet, connectWallet, installedWallets, practiceOffers, practicePeople, practiceWallet } from './wallets'
 
 // Waits for a pause in typing the note.
 const TILL_DELAY = 250
@@ -41,7 +43,9 @@ function Practice({ leave }: { leave: (() => void) | null }) {
   const { head, people: made, friends } = useMemo(() => {
     const head = new PracticeHead()
     // Sam has a Cardano wallet but has never used HydraX.
-    return { head, people: practicePeople(head), friends: [practiceWallet('Sam', head)] }
+    const people = practicePeople(head)
+    void practiceOffers(people.at(-1)!, head)
+    return { head, people, friends: [practiceWallet('Sam', head)] }
   }, [])
   const [phone, setPhone] = useState<Wallet | null>(null)
   const people = phone ? [...made, phone] : made
@@ -227,8 +231,9 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
 
   // To the other practice people, "You" needs a name of its own.
   const named: Contact[] = [...people.filter((p) => p !== wallet), ...friends, ...contacts].map(({ name, address }) => ({ name: name === 'You' ? 'Alex' : name, address }))
-  const nameOf = (address: string) => named.find((c) => c.address === address)?.name ?? (till?.to === address ? till.name : shorten(address))
-  const recent = [...new Set((account?.activity ?? []).flatMap((a) => a.others))].filter((a) => !wallet.addresses.includes(a) && !named.some((c) => c.address === a))
+  const contract = offerAddress(status.network)
+  const nameOf = (address: string) => [{ address: contract, name: 'Trade offer' }, ...named].find((c) => c.address === address)?.name ?? (till?.to === address ? till.name : shorten(address))
+  const recent = [...new Set((account?.activity ?? []).flatMap((a) => a.others))].filter((a) => a !== contract && !wallet.addresses.includes(a) && !named.some((c) => c.address === a))
   const payable = [...named, ...recent.slice(0, MAX_RECENT).map((address) => ({ address, name: `addr…${address.slice(-4)}` }))]
   const held = account && balance(account.utxos, USDCX[status.network])
   const unpaid = mine.filter((r) => payersOf(r, account?.activity ?? []).length < r.people)
@@ -377,6 +382,12 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           <details className="move" key={`repeats ${wallet.address}`} open={due.length > 0}>
             <summary>Repeat payments</summary>
             <RepeatList repeats={repeats} wallet={wallet} nameOf={nameOf} practice={practice} refresh={() => void refresh()} />
+          </details>
+        )}
+        {account && (
+          <details className="move" key={`trade ${wallet.address}`}>
+            <summary>Trade USDCx and ada</summary>
+            <Trade head={head} status={status} wallet={wallet} account={account} nameOf={nameOf} done={() => void refresh()} />
           </details>
         )}
         {account && (

@@ -25,7 +25,7 @@ export function receiptText(a: Activity, nameOf: NameOf, money: Money): string {
     return `${to} ${name.includes('…') ? '' : `${name}, `}${p.address}${people.length > 1 ? `: ${formatAmount(p.amount)}` : ''}`
   })
   const note = a.note && showNote(a.note)
-  return ['HydraX receipt', NOT_REAL[money], `${typeOf(a)} ${what}`, ...who, note && `For ${note}`, `${new Date(a.time).toISOString().slice(0, 16).replace('T', ' ')} UTC`, a.pending && 'Not on Cardano yet', `Transaction ${a.id}`].filter(Boolean).join('\n')
+  return ['HydraX receipt', NOT_REAL[money], `${typeOf(a)} ${what}`, ...who, a.trade && `In trade for ${formatAmount(size(a.lovelace))} ada`, note && `For ${note}`, `${new Date(a.time).toISOString().slice(0, 16).replace('T', ' ')} UTC`, a.pending && 'Not on Cardano yet', `Transaction ${a.id}`].filter(Boolean).join('\n')
 }
 
 /** Notes come from strangers, and a spreadsheet would run one that looks like a formula. */

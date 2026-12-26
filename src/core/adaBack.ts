@@ -26,6 +26,8 @@ export function payerOf(txHex: string, u: Utxo, mine: string[]): string | null {
   const [id, index] = u.ref.split('#')
   const out = tx.outputs[Number(index)]
   if (tx.txId !== id || !out || out.address !== u.address || !isZero(subtract(out.value, u.value))) return null
+  // In a trade, the ada is part of the price.
+  if (tx.runs.length) return null
   const own = new Set(mine.map(keyOf))
   if (!tx.signers.length || tx.signers.some((s) => own.has(s))) return null
   return tx.outputs.find((o) => tx.signers.includes(keyOf(o.address) ?? ''))?.address ?? null

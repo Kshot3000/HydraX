@@ -6,6 +6,8 @@ export interface TxOut {
   value: Value
   /** Has a datum or reference script, so this app leaves it alone. */
   special?: boolean
+  /** Data stored with it, as hex. Contracts read this. */
+  datum?: string
 }
 export interface Utxo extends TxOut {
   /** `<transaction id>#<output index>` */

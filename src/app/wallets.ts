@@ -3,7 +3,8 @@ import { concat, fromHex, toHex } from '../core/bytes'
 import { encode } from '../core/cbor'
 import { type Network, USDCX, addressFromBytes, addressFromHex, networkId, parseAddress } from '../core/network'
 import type { PracticeHead } from '../core/practiceHead'
-import { decodeTx, decodeWalletUtxo, hash224 } from '../core/tx'
+import { buildOffer } from '../core/trade'
+import { addSignatures, decodeTx, decodeWalletUtxo, hash224 } from '../core/tx'
 import type { Utxo } from '../core/value'
 
 export interface Wallet {
@@ -89,6 +90,15 @@ export function practiceWallet(name: string, head: PracticeHead): Wallet {
   }
 }
 
+/** Something to trade with in practice mode. */
+export async function practiceOffers(cafe: Wallet, head: PracticeHead) {
+  const rules = { token: USDCX.preprod, coinsPerByte: (await head.status()).coinsPerByte }
+  for (const [give, usdcx, ada] of [['ada', 4_000_000n, 10_000_000n], ['ada', 1_000_000n, 2_400_000n], ['usdcx', 2_000_000n, 5_200_000n]] as const) {
+    const tx = buildOffer(await head.utxos(cafe.addresses), give, usdcx, ada, cafe.address, 'preprod', rules)
+    await head.pay(addSignatures(tx.hex, await cafe.sign(tx.hex)))
+  }
+}
+
 export function practicePeople(head: PracticeHead): Wallet[] {
   const [you, maya, cafe] = ['You', 'Maya', 'Corner Café'].map((n) => practiceWallet(n, head))
   const token = USDCX.preprod
@@ -96,6 +106,6 @@ export function practicePeople(head: PracticeHead): Wallet[] {
   head.give(you!.address, 'cardano', { lovelace: 60_000_000n, [token]: 500_000_000n })
   head.give(maya!.address, 'head', { lovelace: 9_000_000n, [token]: 85_500_000n })
   head.give(maya!.address, 'cardano', { lovelace: 30_000_000n, [token]: 40_000_000n })
-  head.give(cafe!.address, 'head', { lovelace: 20_000_000n, [token]: 1_310_250_000n })
+  head.give(cafe!.address, 'head', { lovelace: 40_000_000n, [token]: 1_310_250_000n })
   return [you!, maya!, cafe!]
 }

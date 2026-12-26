@@ -1,3 +1,4 @@
+import { parseAddress } from './network'
 import { type DecodedTx, decodeTx } from './tx'
 import { type TxOut, type Value, addValues, amountOf, subtract } from './value'
 
@@ -13,6 +14,8 @@ export interface Activity {
   /** What each of them got, when one payment went to several people. */
   parts?: { address: string; amount: bigint; lovelace: bigint }[]
   note?: string
+  /** Someone accepted an offer, so both sides gave something. */
+  trade?: boolean
   /** A withdrawal that Cardano hasn't settled yet. */
   pending?: boolean
 }
@@ -32,6 +35,13 @@ export interface Entry {
 /** The reference of a payment request, which ends the note of its payment. */
 export const refOf = (note: string | undefined) => /#([0-9a-f]{10})$/.exec(note ?? '')?.[1]
 
+const isScript = (address: string) => {
+  try {
+    return parseAddress(address).paymentKeyHash === null
+  } catch {
+    return false
+  }
+}
 const held = (outs: TxOut[], mine: Set<string>): Value => addValues(...outs.filter((o) => mine.has(o.address)).map((o) => o.value))
 
 /** One transaction as seen by the owner of `mine`, or null if it doesn't involve them. */
@@ -43,15 +53,19 @@ export function viewEntry(e: Entry, mine: Set<string>, token: string): Activity 
   const lovelace = amountOf(delta, 'lovelace')
   // Splitting your own balance before a withdrawal moves nothing.
   if (amount === 0n && lovelace === 0n) return null
-  const others = [...new Set([...(spent ? e.to : e.from), ...(e.sentTo ?? [])].map((o) => o.address).filter((a) => !mine.has(a)))]
+  const everyone = [...new Set([...(spent ? e.to : e.from), ...(e.sentTo ?? [])].map((o) => o.address).filter((a) => !mine.has(a)))]
+  // Money that leaves a contract for someone else was traded, and the contract itself isn't a person.
+  const people = everyone.filter((a) => !isScript(a))
+  const trade = e.kind === 'payment' && people.length > 0 && e.from.some((o) => isScript(o.address))
+  const others = trade ? people : everyone
   const parts =
-    spent && others.length > 1
+    spent && !trade && others.length > 1
       ? others.map((address) => {
           const got = held([...e.to, ...(e.sentTo ?? [])], new Set([address]))
           return { address, amount: amountOf(got, token), lovelace: amountOf(got, 'lovelace') }
         })
       : undefined
-  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(parts && { parts }), ...(e.note && { note: e.note }), ...(e.pending && { pending: true }) }
+  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(parts && { parts }), ...(e.note && { note: e.note }), ...(trade && { trade }), ...(e.pending && { pending: true }) }
 }
 
 /** Remembers outputs and transactions, so that past payments can be shown. */

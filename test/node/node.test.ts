@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import plutus from '../../contracts/plutus.json'
 import { createApp } from '../../server/app'
 import { toHydraUtxo, writeHydra } from '../../server/hydra'
 import { findAdaBack } from '../../src/core/adaBack'
@@ -13,7 +14,8 @@ import { type Head, type Status, readOut } from '../../src/core/api'
 import { buildPayment, buildSplit, buildWithdrawal } from '../../src/core/payments'
 import { type Repeat, payNext } from '../../src/core/repeat'
 import { buildTx, decodeTx, minLovelace } from '../../src/core/tx'
-import { type Utxo, addValues, subtract } from '../../src/core/value'
+import { type Offer, buildAccept, buildOffer, buildTakeBack, offerAddress, readOffer } from '../../src/core/trade'
+import { type Utxo, type Value, addValues, subtract } from '../../src/core/value'
 import { person, rules, token, utxo } from '../helpers'
 
 const IMAGE = 'ghcr.io/cardano-scaling/hydra-node:2.5.0'
@@ -102,6 +104,43 @@ test('a repeat payment goes out once per date, and the same signed payment is re
   expect((await post('/api/pay', signed)).confirmed).toBeUndefined()
 })
 
+test('trades: the real contract lets through what was agreed, and nothing else', async () => {
+  const { contractCosts } = await get('/api/status')
+  const costs = contractCosts.map(BigInt) as bigint[]
+  const at = offerAddress('preprod')
+  const offers = async () => (await money(at)).map((u) => readOffer(u, rules)!)
+  const held = async (p: typeof alice) => addValues(...(await money(p.address)).map((u) => u.value))
+  const send = async (p: typeof alice, tx: { hex: string }) => post('/api/pay', p.sign(tx.hex))
+  const offer = async (give: 'usdcx' | 'ada') => expect(await send(alice, buildOffer(await money(alice.address), give, 2_000_000n, 3_000_000n, alice.address, 'preprod', rules))).toEqual({ confirmed: true })
+  const start = [await held(alice), await held(bob)]
+
+  await offer('usdcx')
+  await offer('usdcx')
+  const [one, two] = (await offers()) as [Offer, Offer]
+  expect(one).toMatchObject({ owner: alice.address, usdcx: 2_000_000n, ada: -3_000_000n })
+
+  // Bob tries to cheat.
+  const bobs = await money(bob.address)
+  const rest = (out: Value, ...inputs: Utxo[]) => ({ address: bob.address, value: subtract(addValues(...inputs.map((u) => u.value)), out) })
+  const accept = { input: one.utxo, script: plutus.validators[0]!.compiledCode, costs, redeemer: 'd87a8100' }
+  const less = { ...one.price, lovelace: one.price.lovelace! - 1n }
+  const refused = async (tx: { hex: string }) => expect((await send(bob, tx)).error).toMatch(/rejected/)
+  await refused(buildTakeBack(one, bobs, bob.address, rules, costs))
+  await refused(buildTx(bobs, [{ address: alice.address, value: less }, rest(less, ...bobs, one.utxo)], undefined, accept))
+  await refused(buildTx(bobs, [{ address: bob.address, value: one.price }, rest(one.price, ...bobs, one.utxo)], undefined, accept))
+  await refused(buildTx(bobs, [{ address: alice.address, value: one.price, datum: '00' }, rest(one.price, ...bobs, one.utxo)], undefined, accept))
+  expect(await offers()).toHaveLength(2)
+
+  // Then he pays, and Alice takes the other offer back.
+  expect(await send(bob, buildAccept(one, bobs, bob.address, rules, costs))).toEqual({ confirmed: true })
+  expect(await send(alice, buildTakeBack(two, await money(alice.address), alice.address, rules, costs))).toEqual({ confirmed: true })
+  await offer('ada')
+  expect(await send(bob, buildAccept((await offers())[0]!, await money(bob.address), bob.address, rules, costs))).toEqual({ confirmed: true })
+  expect(await offers()).toEqual([])
+  // One trade each way, so everyone is back where they were. No fee was charged.
+  expect([await held(alice), await held(bob)]).toEqual(start)
+})
+
 test('the node agrees with the app about the least ada, and refuses bad payments', async () => {
   const mine = await money(alice.address)
   const pay = (lovelace: bigint) => {
@@ -137,7 +176,7 @@ test('history survives a restart of the node, without duplicates', async () => {
 test('history survives a restart of the server, and losing the node', async () => {
   const path = `/api/activity?addresses=${bob.address}`
   const before = await get(path)
-  expect(before).toHaveLength(5)
+  expect(before).toHaveLength(7)
   app.stop()
   docker('rm', '-f', NAME)
   app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })

@@ -10,7 +10,7 @@ const rawJson = (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON
 export const writeHydra = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? rawJson(x.toString()) : x))
 
 type HydraValue = Record<string, bigint | Record<string, bigint>>
-export type HydraUtxo = Record<string, { address: string; value: HydraValue; datum?: unknown; datumhash?: unknown; inlineDatum?: unknown; referenceScript?: unknown }>
+export type HydraUtxo = Record<string, { address: string; value: HydraValue; datum?: unknown; datumhash?: unknown; inlineDatum?: unknown; inlineDatumRaw?: string | null; referenceScript?: unknown }>
 
 export function fromHydraUtxo(utxo: HydraUtxo): Utxo[] {
   return Object.entries(utxo).map(([ref, o]) => {
@@ -20,7 +20,7 @@ export function fromHydraUtxo(utxo: HydraUtxo): Utxo[] {
       else for (const [name, n] of Object.entries(v)) value[k + name] = n
     }
     const special = [o.datum, o.datumhash, o.inlineDatum, o.referenceScript].some((x) => x != null)
-    return { ref, address: o.address, value, ...(special && { special: true }) }
+    return { ref, address: o.address, value, ...(special && { special: true }), ...(o.inlineDatumRaw && { datum: o.inlineDatumRaw }) }
   })
 }
 
@@ -83,7 +83,10 @@ export class HydraNode {
   }
 
   utxo = async (): Promise<Utxo[]> => fromHydraUtxo((await this.call('GET', '/snapshot/utxo')).body)
-  coinsPerByte = async (): Promise<bigint> => (await this.call('GET', '/protocol-parameters')).body.utxoCostPerByte
+  rules = async (): Promise<{ coinsPerByte: bigint; contractCosts: bigint[] }> => {
+    const { utxoCostPerByte, costModels } = (await this.call('GET', '/protocol-parameters')).body
+    return { coinsPerByte: utxoCostPerByte, contractCosts: costModels?.PlutusV3 ?? [] }
+  }
   /** The node usually answers as soon as a payment is valid, so false means “accepted, not confirmed yet”. */
   submit = async (txHex: string): Promise<boolean> => (await this.call('POST', '/transaction', envelope(txHex))).status === 200
   /** Withdrawals settle on Cardano, so this only waits long enough to hear about a refusal. */

@@ -5,6 +5,7 @@ import { History } from './ledger'
 import { USDCX, addressFromHex, parseAddress } from './network'
 import type { DepositPlan } from './payments'
 import { buildTx, decodeTx, hash224, minLovelace } from './tx'
+import { checkOffer } from './trade'
 import { type Bill, tillId } from './till'
 import { type TxOut, type Utxo, type Value, addValues, amountOf, isZero, subtract } from './value'
 
@@ -24,7 +25,13 @@ export function checkTx(txHex: string, utxo: Map<string, TxOut>, coinsPerByte: b
       return hash224(publicKey)
     }),
   )
-  for (const o of spent) if (!signers.has(parseAddress(o.address).paymentKeyHash ?? '')) throw new Error('Missing signature')
+  const keyOf = (o: TxOut) => parseAddress(o.address).paymentKeyHash
+  if (tx.signers.some((s) => !signers.has(s))) throw new Error('Missing signature')
+  spent.forEach((o, i) => {
+    const key = keyOf(o)
+    if (key === null) checkOffer(tx, tx.inputs[i]!, o, (ref) => keyOf(utxo.get(ref)!) === null)
+    else if (!signers.has(key)) throw new Error('Missing signature')
+  })
   const difference = subtract(addValues(...spent.map((o) => o.value)), addValues(...tx.outputs.map((o) => o.value), { lovelace: tx.fee }))
   if (!isZero(difference)) throw new Error('Amounts do not add up')
   for (const o of tx.outputs) {
@@ -73,7 +80,7 @@ export class PracticeHead implements Head {
   }
 
   async status(): Promise<Status> {
-    return { mode: 'practice', network: 'preprod', ready: true, parties: 1, coinsPerByte: this.coinsPerByte }
+    return { mode: 'practice', network: 'preprod', ready: true, parties: 1, coinsPerByte: this.coinsPerByte, contractCosts: [] }
   }
   async utxos(addresses: string[]) {
     return pick(this.head, addresses)

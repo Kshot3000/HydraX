@@ -26,6 +26,7 @@ export function History({ head, wallet, activity, nameOf, money }: Props) {
       return a.pending ? `On its way to ${who}` : a.others.length ? who : 'Withdrawn to Cardano'
     }
     if (!a.others.length) return 'Unknown'
+    if (a.trade) return `Trade with ${a.others.map(nameOf).join(' and ')}`
     return a.others.length === 1 ? nameOf(a.others[0]!) : `${a.others.length} people`
   }
   const save = () =>
@@ -50,6 +51,7 @@ export function History({ head, wallet, activity, nameOf, money }: Props) {
                   {title(a)}
                   <small>
                     {new Date(a.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                    {a.trade && ` · ${a.lovelace > 0n ? '+' : ''}${formatAmount(a.lovelace)} ada`}
                     {a.note && showNote(a.note) && ` · ${showNote(a.note)}`}
                   </small>
                 </span>
@@ -89,7 +91,7 @@ function Receipt({ activity: a, nameOf, money }: { activity: Activity; nameOf: (
         ))}
         {a.amount !== 0n && ada > 0n && (
           <div>
-            <dt>Ada that went with it</dt>
+            <dt>{a.trade ? (a.lovelace > 0n ? 'Ada you got' : 'Ada you gave') : 'Ada that went with it'}</dt>
             <dd>{formatAmount(ada)}</dd>
           </div>
         )}

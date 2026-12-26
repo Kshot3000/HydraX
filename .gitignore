@@ -10,3 +10,4 @@ deploy/.env
 deploy/keys/
 
 /history
+/contracts/build

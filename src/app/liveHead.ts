@@ -22,7 +22,7 @@ const query = (addresses: string[]) => `?addresses=${addresses.join(',')}`
 export const liveHead: Head = {
   async status() {
     const s = await call('/status')
-    return { ...s, coinsPerByte: BigInt(s.coinsPerByte) } as Status
+    return { ...s, coinsPerByte: BigInt(s.coinsPerByte), contractCosts: s.contractCosts.map(BigInt) } as Status
   },
   utxos: async (a) => ((await call('/utxos' + query(a))) as Utxo[]).map(readOut),
   onCardano: async (a) => ((await call('/cardano' + query([a]))) as Utxo[]).map(readOut),

@@ -1,13 +1,19 @@
 import { blake2b } from '@noble/hashes/blake2.js'
-import { fromHex, toHex } from './bytes'
+import { concat, fromHex, toHex } from './bytes'
 import { type Cbor, Tag, decode, encode, joinArray, joinMap, splitArray, splitMap } from './cbor'
 import { addressFromBytes, parseAddress } from './network'
+import type { Contract } from './trade'
 import type { TxOut, Utxo, Value } from './value'
 
 export const hash256 = (b: Uint8Array) => toHex(blake2b(b, { dkLen: 32 }))
 export const hash224 = (b: Uint8Array) => toHex(blake2b(b, { dkLen: 28 }))
 
-const BODY = { inputs: 0n, outputs: 1n, fee: 2n, auxHash: 7n, mint: 9n, signers: 14n }
+const BODY = { inputs: 0n, outputs: 1n, fee: 2n, auxHash: 7n, mint: 9n, scriptHash: 11n, collateral: 13n, signers: 14n, collateralReturn: 16n }
+const WITNESS = { keys: 0n, redeemers: 5n, plutusV3: 7n }
+const PLUTUS_V3 = 2n
+const SPEND = 0n
+/** Far more than the contract uses, and far below the limit. Running it costs nothing in the head. */
+const BUDGET = [2_000_000n, 800_000_000n]
 const MESSAGE_LABEL = 674n // CIP-20 transaction message
 export const MAX_NOTE_BYTES = 64
 
@@ -33,6 +39,7 @@ const outputToCbor = (o: TxOut): Cbor =>
   new Map<Cbor, Cbor>([
     [0n, parseAddress(o.address).bytes],
     [1n, valueToCbor(o.value)],
+    ...(o.datum ? [[2n, [1n, new Tag(24, fromHex(o.datum))]] as [Cbor, Cbor]] : []),
   ])
 
 /** The least ada an output may hold. This is a Cardano rule, and Hydra keeps it. */
@@ -53,10 +60,14 @@ export interface UnsignedTx {
   outputs: TxOut[]
 }
 
-export function buildTx(inputs: Utxo[], outputs: TxOut[], note?: string): UnsignedTx {
+const refToCbor = (ref: string): Cbor => [fromHex(ref.split('#')[0]!), BigInt(ref.split('#')[1]!)]
+
+/** `contract` unlocks one more input, which `outputs` must count in. */
+export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contract?: Contract): UnsignedTx {
+  const inputs = contract ? [...own, contract.input] : own
   const refs = inputs.map((u) => u.ref.split('#') as [string, string]).sort((a, b) => (a[0] === b[0] ? +a[1] - +b[1] : a[0] < b[0] ? -1 : 1))
   // Naming the signers makes wallets sign even though they don't track inputs held in a head.
-  const signers = [...new Set(inputs.map((u) => parseAddress(u.address).paymentKeyHash))].sort()
+  const signers = [...new Set(own.map((u) => parseAddress(u.address).paymentKeyHash))].sort()
   if (signers.includes(null)) throw new Error('Funds held by a script cannot be spent here')
 
   const body = new Map<Cbor, Cbor>([
@@ -72,8 +83,21 @@ export function buildTx(inputs: Utxo[], outputs: TxOut[], note?: string): Unsign
   }
   body.set(BODY.signers, new Tag(258, signers.map((s) => fromHex(s!))))
 
-  const bodyBytes = encode(body)
-  const tx = joinArray([bodyBytes, encode(new Map()), encode(true), aux])
+  const witnesses = new Map<Cbor, Cbor>()
+  if (contract) {
+    const at = refs.findIndex(([id, ix]) => `${id}#${ix}` === contract.input.ref)
+    const redeemers = new Map([[[SPEND, BigInt(at)], [decode(fromHex(contract.redeemer)), BUDGET]]] as [Cbor, Cbor][])
+    witnesses.set(WITNESS.redeemers, redeemers).set(WITNESS.plutusV3, [fromHex(contract.script)])
+    body.set(BODY.scriptHash, fromHex(hash256(concat(encode(redeemers), encode(new Map([[PLUTUS_V3, contract.costs]]))))))
+    // Cardano wants a pledge in case a contract fails. A head never takes it, and all of it is named as change.
+    const pledge = own[0]!
+    body.set(BODY.collateral, new Tag(258, [refToCbor(pledge.ref)]))
+    body.set(BODY.collateralReturn, outputToCbor(pledge))
+  }
+
+  // Cardano wants the parts of a transaction in the order of their numbers.
+  const bodyBytes = encode(new Map([...body].sort(([a], [b]) => Number((a as bigint) - (b as bigint)))))
+  const tx = joinArray([bodyBytes, encode(witnesses), encode(true), aux])
   return { hex: toHex(tx), txId: hash256(bodyBytes), inputs, outputs }
 }
 
@@ -87,6 +111,8 @@ export interface DecodedTx {
   signatures: { publicKey: Uint8Array; signature: Uint8Array }[]
   /** Hashes of the keys that the transaction says must sign it. */
   signers: string[]
+  /** The contracts it runs, by the input they unlock. */
+  runs: { input: string; redeemer: Cbor }[]
   note?: string
 }
 
@@ -130,7 +156,9 @@ function outputFromCbor(v: Cbor): TxOut {
   } catch {
     text = toHex(raw)
   }
-  return { address: text, value: valueFromCbor(value), ...(special && { special: true }) }
+  const data = v instanceof Map ? v.get(2n) : undefined
+  const inline = Array.isArray(data) && data[0] === 1n ? untag(data[1]) : undefined
+  return { address: text, value: valueFromCbor(value), ...(special && { special: true }), ...(inline instanceof Uint8Array && { datum: toHex(inline) }) }
 }
 
 function noteFromAux(aux: Uint8Array | undefined): string | undefined {
@@ -145,19 +173,26 @@ function noteFromAux(aux: Uint8Array | undefined): string | undefined {
   }
 }
 
+/** Redeemers come as a map, or as a list in the older form. */
+const runsOf = (v: Cbor | undefined): [purpose: Cbor, at: Cbor, redeemer: Cbor][] =>
+  v instanceof Map ? [...v].map(([k, x]) => [list(k)[0]!, list(k)[1]!, list(x)[0]!]) : list(v).map((r) => [list(r)[0]!, list(r)[1]!, list(r)[2]!])
+
 export function decodeTx(hex: string): DecodedTx {
   const [bodyRaw, witnessRaw, validRaw, aux] = splitArray(fromHex(hex))
   if (!bodyRaw || !witnessRaw) throw new Error('Unexpected transaction format')
   const body = map(decode(bodyRaw))
+  const witnesses = map(decode(witnessRaw))
+  const inputs = list(body.get(BODY.inputs)).map((i) => `${toHex(bytes(list(i)[0]))}#${int(list(i)[1])}`)
   return {
     txId: hash256(bodyRaw),
-    inputs: list(body.get(BODY.inputs)).map((i) => `${toHex(bytes(list(i)[0]))}#${int(list(i)[1])}`),
+    inputs,
     outputs: list(body.get(BODY.outputs)).map(outputFromCbor),
     fee: int(body.get(BODY.fee)),
     mints: body.has(BODY.mint),
     valid: !validRaw || decode(validRaw) !== false,
-    signatures: list(map(decode(witnessRaw)).get(0n)).map((w) => ({ publicKey: bytes(list(w)[0]), signature: bytes(list(w)[1]) })),
+    signatures: list(witnesses.get(WITNESS.keys)).map((w) => ({ publicKey: bytes(list(w)[0]), signature: bytes(list(w)[1]) })),
     signers: list(body.get(BODY.signers)).map((s) => toHex(bytes(s))),
+    runs: runsOf(witnesses.get(WITNESS.redeemers)).map(([purpose, at, redeemer]) => ({ input: (purpose === SPEND && inputs[Number(at)]) || '', redeemer })),
     note: noteFromAux(aux),
   }
 }

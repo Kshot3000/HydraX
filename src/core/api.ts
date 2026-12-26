@@ -12,6 +12,8 @@ export interface Status {
   problem?: string
   parties: number
   coinsPerByte: bigint
+  /** What the head charges contracts for each step. Transactions that run one must name it. */
+  contractCosts: bigint[]
 }
 
 /** What a server says while another withdrawal or deposit is being settled. */

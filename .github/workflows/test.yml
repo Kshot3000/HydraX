@@ -18,3 +18,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --global @aiken-lang/aiken@1.1.24
+      - run: aiken check
+      # What the app uses must be what this source compiles to.
+      - run: aiken build --trace-level silent && git diff --exit-code plutus.json

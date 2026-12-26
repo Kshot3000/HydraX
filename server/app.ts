@@ -47,7 +47,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
   const tills = new Map<string, { bill: Bill; until: number }>()
   const limits = new RateLimits()
   const cardano = config.cardano && new CardanoLookup(config.cardano.url, config.cardano.key)
-  let coinsPerByte: bigint | undefined
+  let rules: Awaited<ReturnType<HydraNode['rules']>> | undefined
   let utxos: Promise<Utxo[]> | undefined
 
   let notify: NodeJS.Timeout | undefined
@@ -118,14 +118,14 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
 
     switch (route) {
       case 'GET /status': {
-        if (!mirror.problem) coinsPerByte ??= await node.coinsPerByte()
+        if (!mirror.problem) rules ??= await node.rules()
         const status: Status = {
           mode: 'live',
           network: config.network,
           ready: !mirror.problem,
           problem: mirror.problem,
           parties: mirror.parties,
-          coinsPerByte: coinsPerByte ?? 4310n,
+          ...(rules ?? { coinsPerByte: 4310n, contractCosts: [] }),
         }
         return status
       }
