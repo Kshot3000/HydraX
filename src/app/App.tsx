@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { renderSVG } from 'uqr'
 import { type Head, type Status, toJson } from '../core/api'
-import type { Activity } from '../core/ledger'
 import { USDCX } from '../core/network'
 import { balance } from '../core/payments'
 import { PracticeHead } from '../core/practiceHead'
 import type { Bill } from '../core/till'
 import { formatAmount } from '../core/value'
 import { Ask, Done } from './Ask'
+import { History } from './History'
 import { Home, readAmount } from './Home'
 import { Install, isInstalled } from './Install'
 import { Move } from './Move'
@@ -18,7 +18,7 @@ import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
-import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, requestLink, shareOf, showNote } from './paymentLink'
+import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, requestLink, shareOf } from './paymentLink'
 import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedPayout, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
@@ -382,7 +382,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           <WebsiteButton address={wallet.address} base={base} practice={practice} />
         </details>
         <Install />
-        <History activity={account?.activity} nameOf={nameOf} />
+        <History head={head} wallet={wallet} activity={account?.activity} nameOf={nameOf} money={practice ? 'practice' : status.network} />
         <p className="mine">
           <span title={wallet.address}>{shorten(wallet.address)}</span>
           <Copy text={wallet.address}>Copy address</Copy>
@@ -425,39 +425,6 @@ function SaveName({ save }: { save: (name: string) => void }) {
     >
       <Field id="save-name" label="Pay them by name next time" placeholder="Their name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} suffix={<button className="quiet" disabled={!name.trim()}>Save</button>} />
     </form>
-  )
-}
-
-function History({ activity, nameOf }: { activity: Activity[] | undefined; nameOf: (address: string) => string }) {
-  const title = (a: Activity) => {
-    if (a.kind === 'deposit') return 'Added from Cardano'
-    if (a.kind === 'withdrawal') {
-      const who = a.others.length > 1 ? `${a.others.length} people, on Cardano` : a.others.length ? `${nameOf(a.others[0]!)}, on Cardano` : 'Cardano'
-      return a.pending ? `On its way to ${who}` : a.others.length ? who : 'Withdrawn to Cardano'
-    }
-    if (!a.others.length) return 'Unknown'
-    return a.others.length === 1 ? nameOf(a.others[0]!) : `${a.others.length} people`
-  }
-  if (!activity) return null
-  if (!activity.length) return <p className="none">Payments you make and receive show up here.</p>
-  return (
-    <ol className="history">
-      {activity.map((a) => (
-        <li key={a.id}>
-          <span>
-            {title(a)}
-            <small>
-              {new Date(a.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-              {a.note && showNote(a.note) && ` · ${showNote(a.note)}`}
-            </small>
-          </span>
-          <b className={a.amount > 0n ? 'in' : ''}>
-            {a.amount > 0n && '+'}
-            {a.amount === 0n ? `${formatAmount(a.lovelace)} ada` : formatAmount(a.amount)}
-          </b>
-        </li>
-      ))}
-    </ol>
   )
 }
 

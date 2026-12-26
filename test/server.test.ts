@@ -130,6 +130,10 @@ test('tells a web shop whether an order was paid', async () => {
   expect(await (await ask({ ref: '0a1b2c3d4f' })).json()).toMatchObject({ paid: false })
   expect(await (await ask({ amount: '4.51' })).json()).toMatchObject({ paid: false })
   expect(await (await ask({ to: alice.address })).json()).toMatchObject({ paid: false, received: '0.00' })
+  // One payment to two people says what each of them got.
+  const both = buildPayment([two.change], [{ address: bob.address, amount: 1_000_000n }, { address: person(3).address, amount: 2_000_000n }], alice.address, rules)
+  emit({ tag: 'SnapshotConfirmed', snapshot: { confirmed: [{ txId: both.txId, cborHex: alice.sign(both.hex) }] } })
+  await vi.waitFor(async () => expect((await get(`/api/activity?addresses=${alice.address}&all=yes`))[0].parts).toMatchObject([{ address: bob.address, amount: '1000000' }, { address: person(3).address, amount: '2000000' }]))
   for (const bad of [{ ref: 'x' }, { amount: '0' }, { amount: '' }, { to: 'addr' }]) expect((await ask(bad)).status).toBe(400)
 })
 

@@ -15,6 +15,7 @@ async function call(path: string, body?: unknown) {
   return data
 }
 
+const money = <T extends { amount: bigint; lovelace: bigint }>(x: T): T => ({ ...x, amount: BigInt(x.amount), lovelace: BigInt(x.lovelace) })
 const query = (addresses: string[]) => `?addresses=${addresses.join(',')}`
 
 /** A real Hydra head, reached through the HydraX server. */
@@ -25,7 +26,8 @@ export const liveHead: Head = {
   },
   utxos: async (a) => ((await call('/utxos' + query(a))) as Utxo[]).map(readOut),
   onCardano: async (a) => ((await call('/cardano' + query([a]))) as Utxo[]).map(readOut),
-  activity: async (a) => ((await call('/activity' + query(a))) as Activity[]).map((x) => ({ ...x, amount: BigInt(x.amount), lovelace: BigInt(x.lovelace) })),
+  activity: async (a, all) =>
+    ((await call(`/activity${query(a)}${all ? '&all=yes' : ''}`)) as Activity[]).map((x) => ({ ...money(x), ...(x.parts && { parts: x.parts.map(money) }) })),
   deposits: async (a) => ((await call('/deposits' + query(a))) as PendingDeposit[]).map((x) => ({ ...x, amount: BigInt(x.amount) })),
   pay: async (cborHex) => (await call('/pay', { cborHex })).confirmed,
   withdraw: (cborHex) => call('/withdraw', { cborHex }),

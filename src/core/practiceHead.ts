@@ -80,8 +80,8 @@ export class PracticeHead implements Head {
   async onCardano(address: string) {
     return this.cardanoUtxos([address])
   }
-  async activity(addresses: string[]) {
-    return this.history.view(addresses, this.token)
+  async activity(addresses: string[], all?: boolean) {
+    return this.history.view(addresses, this.token, all ? Infinity : undefined)
   }
   async deposits(addresses: string[]) {
     return [...this.pending.values()].filter((d) => addresses.includes(d.out.address)).map(({ out: _, ref: __, ...d }) => d)

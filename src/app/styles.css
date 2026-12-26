@@ -111,7 +111,13 @@ summary { cursor: pointer; min-height: 52px; display: flex; align-items: center;
 summary::after { content: ''; margin-left: auto; width: 9px; height: 9px; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; }
 [open] > summary::after { rotate: 225deg; }
 .move form { display: grid; gap: 16px; padding-bottom: 20px; }
-.history li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.history li { border-bottom: 1px solid var(--line); }
+.history summary { justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; font-weight: 400; }
+.history summary::after { content: none; }
+.receipt { display: grid; justify-items: start; gap: 6px; padding-bottom: 10px; }
+.receipt dl { display: grid; gap: 8px; margin: 0; }
+.receipt dt { font-size: 14px; color: var(--soft); }
+.receipt dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .history small { display: block; }
 .history span { overflow-wrap: anywhere; }
 .history b { font-variant-numeric: tabular-nums; white-space: nowrap; }

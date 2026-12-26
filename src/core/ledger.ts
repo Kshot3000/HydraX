@@ -10,6 +10,8 @@ export interface Activity {
   lovelace: bigint
   /** Who was on the other side of a payment. */
   others: string[]
+  /** What each of them got, when one payment went to several people. */
+  parts?: { address: string; amount: bigint; lovelace: bigint }[]
   note?: string
   /** A withdrawal that Cardano hasn't settled yet. */
   pending?: boolean
@@ -24,7 +26,7 @@ export interface Entry {
   note?: string
   pending?: boolean
   /** Where a withdrawal goes on Cardano. */
-  sentTo?: string[]
+  sentTo?: TxOut[]
 }
 
 /** The reference of a payment request, which ends the note of its payment. */
@@ -41,8 +43,15 @@ export function viewEntry(e: Entry, mine: Set<string>, token: string): Activity 
   const lovelace = amountOf(delta, 'lovelace')
   // Splitting your own balance before a withdrawal moves nothing.
   if (amount === 0n && lovelace === 0n) return null
-  const others = [...new Set([...(spent ? e.to : e.from).map((o) => o.address), ...(e.sentTo ?? [])].filter((a) => !mine.has(a)))]
-  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(e.note && { note: e.note }), ...(e.pending && { pending: true }) }
+  const others = [...new Set([...(spent ? e.to : e.from), ...(e.sentTo ?? [])].map((o) => o.address).filter((a) => !mine.has(a)))]
+  const parts =
+    spent && others.length > 1
+      ? others.map((address) => {
+          const got = held([...e.to, ...(e.sentTo ?? [])], new Set([address]))
+          return { address, amount: amountOf(got, token), lovelace: amountOf(got, 'lovelace') }
+        })
+      : undefined
+  return { id: e.id, kind: e.kind, time: e.time, amount, lovelace, others, ...(parts && { parts }), ...(e.note && { note: e.note }), ...(e.pending && { pending: true }) }
 }
 
 /** Remembers outputs and transactions, so that past payments can be shown. */
@@ -64,7 +73,7 @@ export class History {
     const from = tx.inputs.flatMap((ref) => this.outputs.get(ref) ?? [])
     for (const ref of tx.inputs) this.outputs.delete(ref)
     if (kind === 'payment') this.know(tx.outputs.map((o, i) => [`${tx.txId}#${i}`, o]))
-    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note, ...(kind === 'withdrawal' && { pending: true, sentTo: tx.outputs.map((o) => o.address) }) })
+    this.add({ id: tx.txId, kind, time, from, to: kind === 'payment' ? tx.outputs : [], note: tx.note, ...(kind === 'withdrawal' && { pending: true, sentTo: tx.outputs }) })
     return tx
   }
 

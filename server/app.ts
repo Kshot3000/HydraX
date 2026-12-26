@@ -138,7 +138,9 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         return cardano.utxos(address!)
       }
       case 'GET /activity':
-        return mirror.history.view(addressesOf(url), token)
+        if (url.searchParams.get('all') !== 'yes') return mirror.history.view(addressesOf(url), token)
+        limits.use(`history ${who}`, 10)
+        return mirror.history.view(addressesOf(url), token, Infinity)
       // For web shops, so any website may ask.
       case 'GET /paid': {
         res.setHeader('access-control-allow-origin', '*')
