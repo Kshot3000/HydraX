@@ -125,6 +125,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
           network: config.network,
           ready: !mirror.problem,
           problem: mirror.problem,
+          ...(mirror.empty && { empty: true }),
           parties: mirror.parties,
           ...(rules ?? { coinsPerByte: 4310n, contractCosts: [] }),
         }

@@ -11,6 +11,8 @@ export interface Status {
   /** Whether payments can be made now, and if not, why. */
   ready: boolean
   problem?: string
+  /** There is no head any more, or not yet, so no money is in it. */
+  empty?: boolean
   parties: number
   coinsPerByte: bigint
   /** What the head charges contracts for each step. Transactions that run one must name it. */

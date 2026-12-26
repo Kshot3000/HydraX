@@ -148,7 +148,8 @@ test('after the head closes, an offer waits on Cardano and only its owner gets i
   const before = sum(onCardano(alice.address))
   await closeHead(hydraUrl)
   await soon(() => expect(sum(onCardano(alice.address))).toBe(before + inHead))
-  expect((await get('/api/status')).ready).toBe(false)
+  // Nothing may be shown twice, once in the head and once on Cardano.
+  expect(await get('/api/status')).toMatchObject({ ready: false, empty: true, problem: expect.stringContaining('on Cardano') })
 
   const left = await soon(async () => {
     const [u] = (await get(`/api/cardano?addresses=${at}`)).map(readOut)

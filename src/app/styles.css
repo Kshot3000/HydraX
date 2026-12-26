@@ -41,7 +41,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .at-wallet aside { display: block; }
 
 header { display: flex; align-items: center; gap: 12px; padding: 8px var(--gutter); min-height: 60px; }
-h1 { font-size: 20px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 7px; }
+h1 { flex: none; font-size: 20px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 7px; }
 h1 svg { width: 26px; stroke-width: 5; }
 .state { white-space: nowrap; font-size: 14px; color: var(--soft); margin-right: auto; }
 .state.bad { white-space: normal; color: var(--bad); }
@@ -211,3 +211,4 @@ progress::-moz-progress-bar { background: var(--good); }
 .trade form { padding: 14px 0 0; border-top: 1px solid var(--line); }
 .left { display: grid; gap: 10px; margin-top: 18px; }
 .left h3 { font-size: 17px; }
+.repeats .start { justify-self: start; }

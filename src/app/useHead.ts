@@ -29,7 +29,7 @@ export function useHead(head: Head, wallet: Wallet | null) {
       setStatus(s)
       if (wallet) {
         const [utxos, activity, deposits, cardano] = await Promise.all([
-          s.ready ? head.utxos(wallet.addresses) : null,
+          s.ready ? head.utxos(wallet.addresses) : s.empty ? [] : null,
           head.activity(wallet.addresses),
           head.deposits(wallet.addresses),
           wallet.cardanoUtxos().catch(() => null),

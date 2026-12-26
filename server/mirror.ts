@@ -41,10 +41,16 @@ export class HeadMirror {
 
   get problem(): string | undefined {
     if (!this.connected) return 'The app has lost contact with the Hydra node'
+    if (this.headStatus === 'Final') return 'The Hydra head has closed. Your money is on Cardano.'
     if (this.headStatus !== 'Open') return 'The Hydra head is not open'
     if (!this.synced) return 'The Hydra node is catching up with Cardano'
     if (this.stalled) return 'The Hydra node has lost contact with the other operators'
     return undefined
+  }
+
+  /** Whether there is no head, so nobody has money in it. A head that is still closing holds it a while longer. */
+  get empty(): boolean {
+    return this.connected && ['Final', 'Idle'].includes(this.headStatus)
   }
 
   /** Waits for a payment to be confirmed by every operator. Resolves with false if that takes too long. */
