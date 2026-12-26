@@ -47,6 +47,7 @@ export class PracticeHead implements Head {
   private history = new History()
   private listeners = new Set<() => void>()
   private tills = new Map<string, Bill>()
+  private transactions = new Map<string, string>()
   private counter = 0
   private readonly token = USDCX.preprod
   private readonly coinsPerByte = 4310n
@@ -83,6 +84,9 @@ export class PracticeHead implements Head {
   async activity(addresses: string[], all?: boolean) {
     return this.history.view(addresses, this.token, all ? Infinity : undefined)
   }
+  async transaction(id: string) {
+    return this.transactions.get(id) ?? null
+  }
   async deposits(addresses: string[]) {
     return [...this.pending.values()].filter((d) => addresses.includes(d.out.address)).map(({ out: _, ref: __, ...d }) => d)
   }
@@ -92,6 +96,7 @@ export class PracticeHead implements Head {
     for (const ref of tx.inputs) this.head.delete(ref)
     tx.outputs.forEach((o, i) => this.head.set(`${tx.txId}#${i}`, o))
     this.history.addTx(txHex, Date.now())
+    this.transactions.set(tx.txId, txHex)
     this.changed()
     return true
   }

@@ -12,7 +12,7 @@ import { Home, readAmount } from './Home'
 import { Install, isInstalled } from './Install'
 import { Move } from './Move'
 import { Backup, PhoneWallet } from './Phone'
-import { type Receipt, Send } from './Send'
+import { type Receipt, Send, rulesFor } from './Send'
 import { PayList } from './PayList'
 import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
@@ -22,6 +22,7 @@ import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, 
 import { type Contact, type Requests, type Till, isBackedUp, saveContacts, saveRequests, saveTills, savedContacts, savedPayout, savedRequests, savedTills } from './saved'
 import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
+import { useAdaBack } from './useAdaBack'
 import { useHead } from './useHead'
 import { type Wallet, connectWallet, installedWallets, practicePeople, practiceWallet } from './wallets'
 
@@ -88,6 +89,8 @@ const MAX_OPEN_REQUESTS = 20
 function Shell({ head, wallet, people, friends = [], choose, leave, practise, addPhone }: ShellProps) {
   const { status, account, error, refresh } = useHead(head, wallet)
   const practice = people.length > 0
+  // In practice mode everyone's app is open. A browser wallet would ask for every signature, so it's left alone.
+  useAdaBack(head, practice ? people : wallet?.phrase ? [wallet] : [], status && rulesFor(status), account)
   const [view, setView] = useState<View>('home')
   const [amount, setAmount] = useState('')
   const [toPay, setToPay] = useState<PaymentRequest | null>(null)
@@ -343,6 +346,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
           {held === null ? '…' : formatAmount(held)} <span>USDCx</span>
         </p>
         <p className="ada">{account && `${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments`}</p>
+        {(practice || wallet.phrase) && <p className="ada">Ada that comes with a payment goes back to the payer once you have enough.</p>}
         {wallet.phrase && (
           <>
             <details className="move" key={wallet.address} open={!safe}>

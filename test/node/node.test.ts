@@ -8,10 +8,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { createApp } from '../../server/app'
 import { toHydraUtxo, writeHydra } from '../../server/hydra'
-import { type Status, readOut } from '../../src/core/api'
+import { findAdaBack } from '../../src/core/adaBack'
+import { type Head, type Status, readOut } from '../../src/core/api'
 import { buildPayment, buildSplit, buildWithdrawal } from '../../src/core/payments'
 import { buildTx, minLovelace } from '../../src/core/tx'
-import type { Utxo } from '../../src/core/value'
+import { type Utxo, addValues, subtract } from '../../src/core/value'
 import { person, rules, token, utxo } from '../helpers'
 
 const IMAGE = 'ghcr.io/cardano-scaling/hydra-node:2.5.0'
@@ -63,6 +64,22 @@ test('the node accepts a payment, and both sides see it', async () => {
   })
 })
 
+test('the ada that came with a payment goes back, checked against the signed payment', async () => {
+  const head = { utxos: async (a: string[]) => (await get(`/api/utxos?addresses=${a}`)).map(readOut), transaction: async (id: string) => (await get(`/api/transaction?id=${id}`)).cborHex } as unknown as Head
+  // Bob needs some ada of his own first.
+  const topUp = { address: bob.address, value: { lovelace: 5_000_000n } }
+  const mine = await money(alice.address)
+  const all = addValues(...mine.map((u) => u.value))
+  expect(await post('/api/pay', alice.sign(buildTx(mine, [topUp, { address: alice.address, value: subtract(all, topUp.value) }]).hex))).toEqual({ confirmed: true })
+  const ada = async (address: string) => addValues(...(await money(address)).map((u) => u.value)).lovelace!
+  const before = await ada(alice.address)
+  const back = await findAdaBack(head, bob.address, [bob.address], rules, new Set())
+  expect(back!.outputs[0]!.address).toBe(alice.address)
+  expect(await post('/api/pay', bob.sign(back!.hex))).toEqual({ confirmed: true })
+  expect(await ada(alice.address)).toBe(before + back!.outputs[0]!.value.lovelace!)
+  expect(await findAdaBack(head, bob.address, [bob.address], rules, new Set())).toBeNull()
+})
+
 test('the node agrees with the app about the least ada, and refuses bad payments', async () => {
   const mine = await money(alice.address)
   const pay = (lovelace: bigint) => {
@@ -98,7 +115,7 @@ test('history survives a restart of the node, without duplicates', async () => {
 test('history survives a restart of the server, and losing the node', async () => {
   const path = `/api/activity?addresses=${bob.address}`
   const before = await get(path)
-  expect(before).toHaveLength(2)
+  expect(before).toHaveLength(4)
   app.stop()
   docker('rm', '-f', NAME)
   app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })

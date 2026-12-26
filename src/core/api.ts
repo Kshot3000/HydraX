@@ -36,6 +36,8 @@ export interface Head {
   onCardano(address: string): Promise<Utxo[]>
   /** The latest payments, or all that are remembered. */
   activity(addresses: string[], all?: boolean): Promise<Activity[]>
+  /** A recent payment as it was signed, or null if it isn't kept. */
+  transaction(id: string): Promise<string | null>
   deposits(addresses: string[]): Promise<PendingDeposit[]>
   /** Resolves with false when the payment was accepted but isn't confirmed yet. */
   pay(txHex: string): Promise<boolean>

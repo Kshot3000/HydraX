@@ -85,6 +85,8 @@ export interface DecodedTx {
   mints: boolean
   valid: boolean
   signatures: { publicKey: Uint8Array; signature: Uint8Array }[]
+  /** Hashes of the keys that the transaction says must sign it. */
+  signers: string[]
   note?: string
 }
 
@@ -155,6 +157,7 @@ export function decodeTx(hex: string): DecodedTx {
     mints: body.has(BODY.mint),
     valid: !validRaw || decode(validRaw) !== false,
     signatures: list(map(decode(witnessRaw)).get(0n)).map((w) => ({ publicKey: bytes(list(w)[0]), signature: bytes(list(w)[1]) })),
+    signers: list(body.get(BODY.signers)).map((s) => toHex(bytes(s))),
     note: noteFromAux(aux),
   }
 }

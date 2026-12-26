@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ADA_BACK } from '../core/adaBack'
 import type { Head } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { formatAmount } from '../core/value'
@@ -34,12 +35,14 @@ export function History({ head, wallet, activity, nameOf, money }: Props) {
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     })
 
-  if (!activity) return null
-  if (!activity.length) return <p className="none">Payments you make and receive show up here.</p>
+  // Ada going back and forth isn't a payment. The file still has it, so that the ada adds up.
+  const shown = activity?.filter((a) => a.amount !== 0n || a.note !== ADA_BACK)
+  if (!shown) return null
+  if (!shown.length) return <p className="none">Payments you make and receive show up here.</p>
   return (
     <>
       <ol className="history">
-        {activity.map((a) => (
+        {shown.map((a) => (
           <li key={a.id}>
             <details>
               <summary>

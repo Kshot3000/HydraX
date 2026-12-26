@@ -4,6 +4,7 @@ import { USDCX, checkAddress } from '../core/network'
 import { buildPayment, buildSend } from '../core/payments'
 import { MAX_NOTE_BYTES, addSignatures } from '../core/tx'
 import { type Utxo, amountOf, formatAmount } from '../core/value'
+import { spending } from './exclusive'
 import { leaveHead } from './leave'
 import { type PaymentRequest, paymentNote } from './paymentLink'
 import type { Contact } from './saved'
@@ -84,8 +85,8 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
 
   const text = request ? paymentNote(request) : note?.trim() || undefined
   const paying = (people: string[]) => people.map((address) => ({ address, amount: each }))
-  const build = () => buildPayment(utxos, paying(to), wallet.address, rules, text)
-  const send = () => buildSend(utxos, paying(outside), wallet.address, rules, paying(inside), inside.length ? text : undefined)
+  const build = (from = utxos) => buildPayment(from, paying(to), wallet.address, rules, text)
+  const send = (from = utxos) => buildSend(from, paying(outside), wallet.address, rules, paying(inside), inside.length ? text : undefined)
 
   const ada = (() => {
     if (!to.length) return null
@@ -106,7 +107,7 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
       if (outside.length) {
         let paid = false
         try {
-          await leaveHead(head, wallet, send(), progress, () => (paid = true))
+          await spending(wallet.address, async () => leaveHead(head, wallet, send(await head.utxos(wallet.addresses)), progress, () => (paid = true)))
         } catch (e) {
           if (!paid || !inside.length) throw e
           // Trying again must not pay the others twice.
@@ -117,11 +118,13 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
         const detail = only ? 'It arrives in their Cardano wallet, usually within minutes.' : inside.length ? `${list(inside)} got it right away. ${list(outside)} will get it in a Cardano wallet, usually within minutes.` : 'It arrives in their Cardano wallets, usually within minutes.'
         return done({ amount: total, title: `On its way to ${who}`, detail, ...stranger })
       }
-      const tx = build()
-      progress('Confirm in your wallet')
-      const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
-      progress('Paying')
-      const confirmed = await head.pay(signed)
+      const confirmed = await spending(wallet.address, async () => {
+        const tx = build(await head.utxos(wallet.addresses))
+        progress('Confirm in your wallet')
+        const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
+        progress('Paying')
+        return head.pay(signed)
+      })
       done(confirmed ? { amount: total, title: `Paid to ${who}`, ...stranger } : { amount: total, title: `Sent to ${who}`, detail: 'It isn’t confirmed yet. Check your history before you try again.', ...stranger })
     })
   }
@@ -140,7 +143,7 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
           <small className="address">{request.to}</small>
         </div>
         <Message message={message} />
-        <Cost ada={ada} />
+        <Cost ada={ada} stays />
         <button className="main" disabled={!!busy || !status.ready}>
           {busy ?? button}
         </button>
@@ -206,7 +209,7 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
             {list(outside)} {outside.length === 1 ? 'gets' : 'get'} it in a Cardano wallet, usually within minutes.
           </p>
         )}
-        <Cost ada={ada} />
+        <Cost ada={ada} stays={!outside.length} />
         <button className="main" disabled={!to.length || !!typedProblem || tooMany || checking || !!busy || !status.ready}>
           {busy ?? button}
         </button>
@@ -215,4 +218,9 @@ export function Send({ head, status, wallet, utxos, amount, request, people, nam
   )
 }
 
-const Cost = ({ ada }: { ada: bigint | null }) => <p className="cost">{ada === null ? 'No payment fee' : `No payment fee. About ${formatAmount(((ada + 9_999n) / 10_000n) * 10_000n)} ada goes with it and is theirs to keep, as Cardano requires.`}</p>
+/** Ada that stays in HydraX comes back if the receiver has a phone wallet and enough ada. Ada that goes to Cardano doesn't. */
+const Cost = ({ ada, stays }: { ada: bigint | null; stays: boolean }) => (
+  <p className="cost">
+    {ada === null ? 'No payment fee' : `No payment fee. About ${formatAmount(((ada + 9_999n) / 10_000n) * 10_000n)} ada goes with it, as Cardano requires, ${stays ? 'and may come back to you.' : 'and is theirs to keep.'}`}
+  </p>
+)

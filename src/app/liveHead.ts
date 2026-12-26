@@ -28,6 +28,7 @@ export const liveHead: Head = {
   onCardano: async (a) => ((await call('/cardano' + query([a]))) as Utxo[]).map(readOut),
   activity: async (a, all) =>
     ((await call(`/activity${query(a)}${all ? '&all=yes' : ''}`)) as Activity[]).map((x) => ({ ...money(x), ...(x.parts && { parts: x.parts.map(money) }) })),
+  transaction: async (id) => (await call(`/transaction?id=${id}`)).cborHex,
   deposits: async (a) => ((await call('/deposits' + query(a))) as PendingDeposit[]).map((x) => ({ ...x, amount: BigInt(x.amount) })),
   pay: async (cborHex) => (await call('/pay', { cborHex })).confirmed,
   withdraw: (cborHex) => call('/withdraw', { cborHex }),

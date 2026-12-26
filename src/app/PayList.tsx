@@ -3,6 +3,7 @@ import type { Head, Status } from '../core/api'
 import { type Payout, type PayoutList, left, planPayout, readList, runPayout, shortOf, totalOf } from '../core/payout'
 import { addSignatures } from '../core/tx'
 import { type Utxo, formatAmount } from '../core/value'
+import { exclusive, spending } from './exclusive'
 import { rulesFor } from './Send'
 import { savePayout, savedPayout } from './saved'
 import { Message, type Say, useAction } from './ui'
@@ -12,12 +13,9 @@ const STATES = { waiting: '', sending: 'Not confirmed', sent: 'Paid', unsure: 'C
 const MAX_FILE = 200_000
 
 /** Only one page at a time may work on a list, or two of them could each pay the next batch. */
-async function alone(address: string, work: () => Promise<string | void>) {
-  if (!navigator.locks) return work()
-  return navigator.locks.request(`hydrax-payout-${address}`, { ifAvailable: true }, (lock) => {
-    if (!lock) throw new Error('This list is already being paid in another window')
-    return work()
-  })
+async function alone(address: string, work: () => Promise<string>) {
+  const done = await exclusive(`payout-${address}`, () => spending(address, work), false)
+  if (done === null) throw new Error('This list is already being paid in another window')
 }
 
 export function PayList({ head, status, wallet, utxos, nameOf, practice }: { head: Head; status: Status; wallet: Wallet; utxos: Utxo[]; nameOf: (address: string) => string; practice: boolean }) {
@@ -79,6 +77,7 @@ export function PayList({ head, status, wallet, utxos, nameOf, practice }: { hea
           ...(practice && { wait: 500 }),
         })
         if (!left(end).length) setText('')
+        return 'done'
       }),
     )
 

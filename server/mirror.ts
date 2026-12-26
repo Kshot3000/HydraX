@@ -4,6 +4,7 @@ import { decodeTx } from '../src/core/tx'
 import { type TxOut, type Utxo, amountOf } from '../src/core/value'
 import { type HydraEvent, fromHydraUtxo } from './hydra'
 
+const KEPT_TRANSACTIONS = 5_000
 const entries = (utxos: Utxo[]): [string, TxOut][] => utxos.map((u) => [u.ref, u])
 
 /** Keeps track of what a head reports: whether it is open, past payments, and deposits on their way. */
@@ -15,6 +16,8 @@ export class HeadMirror {
   parties = 0
   private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
   private withdrawals = new Map<string, string>()
+  /** The latest payments as they were signed, so that receivers can check who paid them. */
+  readonly transactions = new Map<string, string>()
   /** Withdrawals refused because the head was settling something else. */
   readonly busyFor = new Set<string>()
   private waiting = new Map<string, Set<() => void>>()
@@ -107,6 +110,8 @@ export class HeadMirror {
       case 'SnapshotConfirmed':
         for (const tx of e.snapshot.confirmed) {
           const { txId } = this.history.addTx(tx.cborHex, time)
+          this.transactions.set(txId, tx.cborHex)
+          if (this.transactions.size > KEPT_TRANSACTIONS) this.transactions.delete(this.transactions.keys().next().value!)
           for (const seen of [...(this.waiting.get(txId) ?? [])]) seen()
         }
         break

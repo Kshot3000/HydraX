@@ -156,6 +156,9 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         const received = payments.reduce((n, p) => n + p.amount, 0n)
         return { paid: received >= amount, received: formatAmount(received).replace(/,/g, ''), payments: payments.map(({ id, time }) => ({ id, time })) }
       }
+      case 'GET /transaction':
+        limits.use(`transaction ${who}`, 300)
+        return { cborHex: mirror.transactions.get(url.searchParams.get('id') ?? '') ?? null }
       case 'GET /deposits':
         return mirror.deposits(addressesOf(url))
       case 'GET /events': {

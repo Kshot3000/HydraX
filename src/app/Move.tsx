@@ -3,6 +3,7 @@ import type { Head, PendingDeposit, Status } from '../core/api'
 import { balance, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../core/payments'
 import { addSignatures } from '../core/tx'
 import { formatAmount, parseAmount } from '../core/value'
+import { spending } from './exclusive'
 import { leaveHead } from './leave'
 import { rulesFor } from './Send'
 import type { Account } from './useHead'
@@ -61,8 +62,10 @@ export function Move({ head, status, wallet, account, done }: Props) {
 
   const withdraw = () =>
     run('Preparing', async (progress) => {
-      const { split, output } = buildSplit(account.utxos, parseAmount(amount), wallet.address, rules)
-      await leaveHead(head, wallet, { split, withdrawal: buildWithdrawal(output, wallet.address) }, progress)
+      await spending(wallet.address, async () => {
+        const { split, output } = buildSplit(await head.utxos(wallet.addresses), parseAmount(amount), wallet.address, rules)
+        await leaveHead(head, wallet, { split, withdrawal: buildWithdrawal(output, wallet.address) }, progress)
+      })
       setAmount(null)
       done()
       return 'Your withdrawal is on its way to your Cardano wallet.'
