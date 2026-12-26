@@ -4,6 +4,7 @@ import { extname, join, normalize } from 'node:path'
 import { HEAD_BUSY, TOO_FAST, type Status, readOut, toJson } from '../src/core/api'
 import { type Network, USDCX, checkAddress } from '../src/core/network'
 import { refOf } from '../src/core/ledger'
+import { offerAddress } from '../src/core/trade'
 import { decodeTx } from '../src/core/tx'
 import { type Bill, readBill, tillId } from '../src/core/till'
 import { type Utxo, amountOf, formatAmount, parseAmount } from '../src/core/value'
@@ -140,6 +141,9 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         if (more.length) throw new BadRequest('Give one address')
         return cardano.utxos(address!)
       }
+      case 'GET /cardano/rules':
+        if (!cardano) throw new BadRequest('This server can’t look up Cardano')
+        return cardano.rules()
       case 'GET /activity':
         if (url.searchParams.get('all') !== 'yes') return mirror.history.view(addressesOf(url), token)
         limits.use(`history ${who}`, 10)
@@ -209,6 +213,17 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         if ((drafts.get(decodeTx(hex).txId) ?? 0) < Date.now()) throw new BadRequest('This deposit has expired. Start it again.')
         await node.submitToCardano(hex)
         cardano?.forget()
+        return {}
+      }
+      case 'POST /offer/reclaim': {
+        limits.use(`cardano ${who}`, 6)
+        if (!cardano) throw new BadRequest('This server can’t look up Cardano')
+        const hex = txFrom(await readBody(req))
+        // Only relay what takes an offer back, not any Cardano transaction.
+        const { inputs } = decodeTx(hex)
+        if (!(await cardano.utxos(offerAddress(config.network))).some((u) => inputs.includes(u.ref))) throw new BadRequest('That offer is no longer there')
+        await node.submitToCardano(hex)
+        cardano.forget()
         return {}
       }
       case 'POST /deposit/recover': {

@@ -162,6 +162,14 @@ export class PracticeHead implements Head {
     throw new Error('Practice deposits always arrive, so there is nothing to recover')
   }
 
+  // This head never closes, so no offer ever ends up on Cardano.
+  async cardanoRules(): Promise<never> {
+    throw new Error('Practice mode has no Cardano')
+  }
+  async reclaimOffer() {
+    throw new Error('Practice mode has no Cardano')
+  }
+
   async tillBill(id: string) {
     return this.tills.get(id) ?? null
   }

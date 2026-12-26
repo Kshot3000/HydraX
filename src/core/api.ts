@@ -2,6 +2,7 @@ import type { Activity } from './ledger'
 import type { DepositPlan } from './payments'
 import type { Network } from './network'
 import type { Bill } from './till'
+import type { CardanoRules } from './trade'
 import type { TxOut, Utxo, Value } from './value'
 
 export interface Status {
@@ -47,6 +48,10 @@ export interface Head {
   draftDeposit(plan: DepositPlan): Promise<string>
   submitDeposit(txHex: string): Promise<void>
   recoverDeposit(id: string): Promise<void>
+  /** What Cardano itself charges now. */
+  cardanoRules(): Promise<CardanoRules>
+  /** Sends the transaction that takes an offer back on Cardano. */
+  reclaimOffer(txHex: string): Promise<void>
   /** The bill a till is showing now. */
   tillBill(id: string): Promise<Bill | null>
   showAtTill(key: string, bill: Bill | null): Promise<void>

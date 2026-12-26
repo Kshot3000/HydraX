@@ -17,6 +17,7 @@ import { PayList } from './PayList'
 import { RepeatList, needsYou } from './Repeats'
 import { PickShare } from './Shares'
 import { AtTill, TillSetup } from './Till'
+import { LeftOffers } from './LeftOffers'
 import { liveHead } from './liveHead'
 import { canHavePhoneWallet } from './phoneWallet'
 import { type PaymentRequest, type TillLink, newRequest, payersOf, readRequest, readTill, requestLink, shareOf } from './paymentLink'
@@ -364,6 +365,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
         </p>
         <p className="ada">{account && `${formatAmount(balance(account.utxos, 'lovelace'))} ada to send along with payments`}</p>
         {(practice || wallet.phrase) && <p className="ada">Ada that comes with a payment goes back to the payer once you have enough.</p>}
+        {!practice && <LeftOffers key={`left ${wallet.address}`} head={head} status={status} wallet={wallet} account={account} done={() => void refresh()} />}
         {wallet.phrase && (
           <>
             <details className="move" key={wallet.address} open={!safe}>

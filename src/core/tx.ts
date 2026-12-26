@@ -8,12 +8,12 @@ import type { TxOut, Utxo, Value } from './value'
 export const hash256 = (b: Uint8Array) => toHex(blake2b(b, { dkLen: 32 }))
 export const hash224 = (b: Uint8Array) => toHex(blake2b(b, { dkLen: 28 }))
 
-const BODY = { inputs: 0n, outputs: 1n, fee: 2n, auxHash: 7n, mint: 9n, scriptHash: 11n, collateral: 13n, signers: 14n, collateralReturn: 16n }
+const BODY = { inputs: 0n, outputs: 1n, fee: 2n, auxHash: 7n, mint: 9n, scriptHash: 11n, collateral: 13n, signers: 14n, collateralReturn: 16n, collateralTotal: 17n }
 const WITNESS = { keys: 0n, redeemers: 5n, plutusV3: 7n }
 const PLUTUS_V3 = 2n
 const SPEND = 0n
-/** Far more than the contract uses, and far below the limit. Running it costs nothing in the head. */
-const BUDGET = [2_000_000n, 800_000_000n]
+/** Steps a contract may take: memory and time. This is far more than ours needs, and costs nothing in the head. */
+const BUDGET: Budget = [2_000_000n, 800_000_000n]
 const MESSAGE_LABEL = 674n // CIP-20 transaction message
 export const MAX_NOTE_BYTES = 64
 
@@ -53,6 +53,8 @@ export function minLovelace(o: TxOut, coinsPerByte: bigint): bigint {
   }
 }
 
+export type Budget = [memory: bigint, steps: bigint]
+
 export interface UnsignedTx {
   hex: string
   txId: string
@@ -67,13 +69,13 @@ export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contract?:
   const inputs = contract ? [...own, contract.input] : own
   const refs = inputs.map((u) => u.ref.split('#') as [string, string]).sort((a, b) => (a[0] === b[0] ? +a[1] - +b[1] : a[0] < b[0] ? -1 : 1))
   // Naming the signers makes wallets sign even though they don't track inputs held in a head.
-  const signers = [...new Set(own.map((u) => parseAddress(u.address).paymentKeyHash))].sort()
+  const signers = [...new Set([...own.map((u) => u.address), ...(contract?.onCardano ? [contract.onCardano.owner] : [])].map((a) => parseAddress(a).paymentKeyHash))].sort()
   if (signers.includes(null)) throw new Error('Funds held by a script cannot be spent here')
 
   const body = new Map<Cbor, Cbor>([
     [BODY.inputs, new Tag(258, refs.map(([id, ix]) => [fromHex(id), BigInt(ix)]))],
     [BODY.outputs, outputs.map(outputToCbor)],
-    [BODY.fee, 0n],
+    [BODY.fee, contract?.onCardano?.fee ?? 0n],
   ])
   let aux: Uint8Array = encode(null)
   if (note) {
@@ -86,13 +88,15 @@ export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contract?:
   const witnesses = new Map<Cbor, Cbor>()
   if (contract) {
     const at = refs.findIndex(([id, ix]) => `${id}#${ix}` === contract.input.ref)
-    const redeemers = new Map([[[SPEND, BigInt(at)], [decode(fromHex(contract.redeemer)), BUDGET]]] as [Cbor, Cbor][])
+    const redeemers = new Map([[[SPEND, BigInt(at)], [decode(fromHex(contract.redeemer)), contract.onCardano?.budget ?? BUDGET]]] as [Cbor, Cbor][])
     witnesses.set(WITNESS.redeemers, redeemers).set(WITNESS.plutusV3, [fromHex(contract.script)])
     body.set(BODY.scriptHash, fromHex(hash256(concat(encode(redeemers), encode(new Map([[PLUTUS_V3, contract.costs]]))))))
-    // Cardano wants a pledge in case a contract fails. A head never takes it, and all of it is named as change.
+    // Cardano wants a pledge in case a contract fails. In a head it's nothing, so all of it is named as change.
     const pledge = own[0]!
+    const atStake = contract.onCardano?.atStake ?? 0n
     body.set(BODY.collateral, new Tag(258, [refToCbor(pledge.ref)]))
-    body.set(BODY.collateralReturn, outputToCbor(pledge))
+    body.set(BODY.collateralReturn, outputToCbor({ address: pledge.address, value: { ...pledge.value, lovelace: pledge.value.lovelace! - atStake } }))
+    if (atStake) body.set(BODY.collateralTotal, atStake)
   }
 
   // Cardano wants the parts of a transaction in the order of their numbers.

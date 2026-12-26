@@ -7,9 +7,10 @@ import { openHead } from '../../server/openHead'
 import { type Head, readOut, toJson } from '../../src/core/api'
 import { buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
 import { planPayout, runPayout } from '../../src/core/payout'
+import { type CardanoRules, buildOffer, buildTakeBackOnCardano, offerAddress, readOffer } from '../../src/core/trade'
 import type { Utxo } from '../../src/core/value'
 import { person } from '../helpers'
-import { onCardano, soon, startDevnet, stopDevnet } from './devnet'
+import { cardanoService, closeHead, onCardano, soon, startDevnet, stopDevnet } from './devnet'
 
 const alice = person(1)
 const bob = person(2)
@@ -20,6 +21,7 @@ let give: Awaited<ReturnType<typeof startDevnet>>['give']
 let rules: { token: string; coinsPerByte: bigint }
 let app: ReturnType<typeof createApp>
 let base: string
+let hydraUrl: string
 const get = async (path: string) => (await fetch(base + path)).json()
 const post = async (path: string, body: unknown) => (await fetch(base + path, { method: 'POST', body: toJson(body) })).json()
 const money = async (address: string): Promise<Utxo[]> => (await get(`/api/utxos?addresses=${address}`)).map(readOut)
@@ -28,10 +30,11 @@ const sum = (utxos: Utxo[]) => utxos.reduce((n, u) => n + (u.value[token] ?? 0n)
 beforeAll(async () => {
   const net = await startDevnet()
   give = net.give
+  hydraUrl = net.hydraUrl
   token = net.token
   rules = { token, coinsPerByte: 4310n }
   await net.give(alice.address, 500_000_000n, 60_000_000n)
-  app = createApp({ hydraUrl: net.hydraUrl, network: 'preprod', minDeposit: 1n, token })
+  app = createApp({ hydraUrl: net.hydraUrl, network: 'preprod', minDeposit: 1n, token, cardano: await cardanoService() })
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   await soon(async () => expect((await get('/api/status')).problem).toBe('The Hydra head is not open'))
@@ -131,4 +134,39 @@ test('a list is paid in batches, and one that is asked for twice goes out once',
   for (const address of people) expect(sum(onCardano(address))).toBe(500_000n)
   expect(sum(await money(bob.address))).toBe(before + 1_000_000n)
   expect(heard.some((h) => h.includes('waits'))).toBe(true)
+}, 100_000)
+
+test('after the head closes, an offer waits on Cardano and only its owner gets it back', async () => {
+  const at = offerAddress('preprod')
+  const terms = await import('../../src/core/network')
+  const was = terms.USDCX.preprod
+  terms.USDCX.preprod = token // The stand-in for USDCx on this network
+  const offer = buildOffer(await money(alice.address), 'usdcx', 4_000_000n, 6_000_000n, alice.address, 'preprod', rules)
+  terms.USDCX.preprod = was
+  expect(await post('/api/pay', { cborHex: alice.sign(offer.hex) })).toEqual({ confirmed: true })
+  const inHead = sum(await money(alice.address))
+  const before = sum(onCardano(alice.address))
+  await closeHead(hydraUrl)
+  await soon(() => expect(sum(onCardano(alice.address))).toBe(before + inHead))
+  expect((await get('/api/status')).ready).toBe(false)
+
+  const left = await soon(async () => {
+    const [u] = (await get(`/api/cardano?addresses=${at}`)).map(readOut)
+    return readOffer(u, rules)!
+  })
+  expect(left).toMatchObject({ owner: alice.address, usdcx: 4_000_000n, ada: -6_000_000n })
+  const { contractCosts, ...rest } = await get('/api/cardano/rules')
+  const cardano = { ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, BigInt(v as string)])), contractCosts: contractCosts.map(BigInt) } as CardanoRules
+  // Carol says she is the owner, and signs for it.
+  await give(carol.address, 1n, 9_000_000n)
+  const theft = buildTakeBackOnCardano({ ...left, owner: carol.address }, onCardano(carol.address), carol.address, cardano)
+  expect((await post('/api/offer/reclaim', { cborHex: carol.sign(theft.hex) })).error).toBeTruthy()
+  // The server doesn't pass on anything else.
+  const own = buildWithdrawal(onCardano(carol.address)[0]!, carol.address)
+  expect((await post('/api/offer/reclaim', { cborHex: carol.sign(own.hex) })).error).toMatch('no longer there')
+
+  const back = buildTakeBackOnCardano(left, onCardano(alice.address), alice.address, cardano)
+  expect(await post('/api/offer/reclaim', { cborHex: alice.sign(back.hex) })).toEqual({})
+  await soon(() => expect(onCardano(at)).toEqual([]))
+  expect(sum(onCardano(alice.address))).toBe(before + inHead + 4_000_000n)
 }, 100_000)

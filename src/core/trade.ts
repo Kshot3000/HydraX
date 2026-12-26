@@ -3,7 +3,7 @@ import { fromHex, toHex } from './bytes'
 import { type Cbor, Tag, decode, encode } from './cbor'
 import { USDCX, type Network, addressFromBytes, addressFromHex, networkId, parseAddress } from './network'
 import { type Rules, select } from './payments'
-import { type DecodedTx, type UnsignedTx, buildTx, minLovelace } from './tx'
+import { type Budget, type DecodedTx, type UnsignedTx, buildTx, minLovelace } from './tx'
 import { type TxOut, type Utxo, type Value, addValues, amountOf, isZero, subtract } from './value'
 
 const { compiledCode, hash } = blueprint.validators[0]!
@@ -124,6 +124,8 @@ export interface Contract {
   script: string
   /** The head's price list for running contracts. It must be named in the transaction. */
   costs: bigint[]
+  /** Only for transactions on Cardano itself, which charges for them. */
+  onCardano?: { owner: string; fee: bigint; atStake: bigint; budget: Budget }
 }
 const unlock = (o: Offer, action: Cbor, costs: bigint[]): Contract => ({ input: o.utxo, redeemer: toHex(encode(action)), script: compiledCode, costs })
 
@@ -140,6 +142,50 @@ export function buildTakeBack(o: Offer, utxos: Utxo[], address: string, rules: R
   const { inputs, outputs } = select(utxos, [], address, rules, o.utxo.value)
   if (!inputs.length) throw new Error('You need a little ada in HydraX to take an offer back')
   return buildTx(inputs, outputs, undefined, unlock(o, constr(0), costs))
+}
+
+/** What Cardano itself charges, as opposed to a head. Prices of steps are per ten million, to keep them whole. */
+export interface CardanoRules {
+  coinsPerByte: bigint
+  feePerByte: bigint
+  feeFixed: bigint
+  memoryPrice: bigint
+  stepsPrice: bigint
+  /** How much is at stake if a contract fails, in percent of the fee. */
+  collateralPercent: bigint
+  contractCosts: bigint[]
+}
+export const PRICE_SCALE = 10_000_000n
+
+/** About three times what taking an offer back needs. */
+const TAKE_BACK_BUDGET: Budget = [400_000n, 150_000_000n]
+const SIGNATURE_BYTES = 110n
+/** No honest server comes near this. */
+const MAX_FEE = 1_500_000n
+
+/** Takes back an offer that went to Cardano when its head closed. `utxos` is what the owner holds on Cardano. */
+export function buildTakeBackOnCardano(o: Offer, utxos: Utxo[], address: string, c: CardanoRules): UnsignedTx {
+  const roundUp = (n: bigint, by: bigint) => (n + by - 1n) / by
+  const [memory, steps] = TAKE_BACK_BUDGET
+  const build = (own: Utxo, fee: bigint) => {
+    const atStake = roundUp(fee * c.collateralPercent, 100n)
+    const back = { address, value: subtract(addValues(own.value, o.utxo.value), { lovelace: fee }) }
+    const left = { address: own.address, value: subtract(own.value, { lovelace: atStake }) }
+    if ([back, left].some((out) => amountOf(out.value, 'lovelace') < minLovelace(out, c.coinsPerByte))) return null
+    return buildTx([own], [back], undefined, { ...unlock(o, constr(0), c.contractCosts), onCardano: { owner: o.owner, fee, atStake, budget: TAKE_BACK_BUDGET } })
+  }
+  const byAda = utxos.filter((u) => !u.special).sort((a, b) => Number(amountOf(b.value, 'lovelace') - amountOf(a.value, 'lovelace')))
+  for (const own of byAda) {
+    const draft = build(own, 0n)
+    if (!draft) continue
+    // The fee takes a few bytes itself, as do the parts that only exist once there is a fee.
+    const size = BigInt(draft.hex.length / 2) + 2n * SIGNATURE_BYTES + 30n
+    const fee = c.feeFixed + size * c.feePerByte + roundUp(memory * c.memoryPrice + steps * c.stepsPrice, PRICE_SCALE)
+    if (fee > MAX_FEE) throw new Error('The Cardano fee looks wrong, so nothing was signed')
+    const tx = build(own, fee)
+    if (tx) return tx
+  }
+  throw new Error('This needs about 2 ada at your own address on Cardano, for the fee and as a pledge')
 }
 
 /** The contract's rule for practice mode, where no Hydra node runs the real one. */

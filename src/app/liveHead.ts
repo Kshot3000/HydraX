@@ -1,6 +1,7 @@
 import { type Head, type PendingDeposit, type Status, readOut, toJson } from '../core/api'
 import type { Activity } from '../core/ledger'
 import { readBill } from '../core/till'
+import type { CardanoRules } from '../core/trade'
 import type { Utxo } from '../core/value'
 
 async function call(path: string, body?: unknown) {
@@ -35,6 +36,11 @@ export const liveHead: Head = {
   draftDeposit: async (plan) => (await call('/deposit/draft', plan)).cborHex,
   submitDeposit: (cborHex) => call('/deposit/submit', { cborHex }),
   recoverDeposit: (id) => call('/deposit/recover', { id }),
+  cardanoRules: async () => {
+    const { contractCosts, ...rest } = (await call('/cardano/rules')) as Record<string, string> & { contractCosts: string[] }
+    return { ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, BigInt(v)])), contractCosts: contractCosts.map(BigInt) } as CardanoRules
+  },
+  reclaimOffer: (cborHex) => call('/offer/reclaim', { cborHex }),
   async tillBill(id) {
     const { bill } = await call(`/till?id=${id}`)
     return bill && readBill(bill)

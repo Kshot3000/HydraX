@@ -6,7 +6,7 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Offers left on Cardano.** When a head closes, open trade offers move to Cardano. Give their owners a way to take them back there.
+Nothing is left that can be built without the owner. The next section says what is needed.
 
 ### What a phone tap can't do
 
@@ -29,6 +29,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- Trade offers that go to Cardano when a head closes can be taken back there. Checked by closing a real head on a private Cardano network, also with a phone wallet.
 - Trading between USDCx and ada inside the head, through a contract that moves both sides at once. Fair trades passed and four kinds of cheating were refused on a real Hydra node, and two phone wallets traded through the app. The contract isn't audited.
 - Payments that repeat every week or month, a set number of times that the payer approves, also from a payment link. Each date is paid once, even after an interruption. Checked with phone wallets on a real Hydra node by moving the phone's clock. Paying while the app is closed would need a contract.
 - The ada that travels with a payment goes back to the payer when the receiver uses a HydraX phone wallet and has about 3 ada or more left. Their app proves who paid from the signed payment. Passed on a real Hydra node. Browser wallets don't do this, because they ask for every signature.

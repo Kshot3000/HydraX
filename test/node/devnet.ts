@@ -1,10 +1,14 @@
 // A private Cardano network with a real cardano-node and hydra-node, in Docker. It makes blocks from the moment it starts, and its money is worth nothing.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import WebSocket from 'ws'
 import { type HydraUtxo, fromHydraUtxo, parseHydra } from '../../server/hydra'
+import { toJson } from '../../src/core/api'
 import { type Utxo, amountOf } from '../../src/core/value'
 
 const HYDRA = '2.5.0'
@@ -21,6 +25,25 @@ const docker = (...args: string[]) => run('docker', args)
 const cli = (...args: string[]) => docker('exec', CARDANO, 'cardano-cli', ...args)
 /** What an address holds, asked of the Cardano node itself. */
 export const onCardano = (address: string): Utxo[] => fromHydraUtxo(parseHydra(cli('conway', 'query', 'utxo', '--address', address, ...MAGIC, '--output-json')) as HydraUtxo)
+
+/** Answers what a Blockfrost service would, from the Cardano node. */
+export async function cardanoService(seen: (address: string) => void = () => {}): Promise<{ url: string; key: string }> {
+  const server = createServer((req, res) => {
+    const [, , , what, address] = req.url!.split(/[/?]/)
+    if (what === 'epochs') {
+      const p = JSON.parse(cli('conway', 'query', 'protocol-parameters', ...MAGIC))
+      return void res.end(JSON.stringify({
+        min_fee_a: p.txFeePerByte, min_fee_b: p.txFeeFixed, coins_per_utxo_size: String(p.utxoCostPerByte), collateral_percent: p.collateralPercentage,
+        price_mem: p.executionUnitPrices.priceMemory, price_step: p.executionUnitPrices.priceSteps, cost_models_raw: p.costModels,
+      }))
+    }
+    seen(address!)
+    res.end(toJson(onCardano(address!).map(({ ref, value, datum }) => ({ tx_hash: ref.slice(0, 64), output_index: Number(ref.slice(65)), amount: Object.entries(value).map(([unit, n]) => ({ unit, quantity: String(n) })), inline_datum: datum ?? null }))))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  server.unref()
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key: 'none' }
+}
 
 /** Tries again until it works. */
 export async function soon<T>(check: () => T | Promise<T>, timeout = 40_000): Promise<T> {
@@ -42,6 +65,24 @@ function devnetFiles(): string {
     run('git', ['-C', cache, 'sparse-checkout', 'set', 'hydra-cluster/config'])
   }
   return join(cache, 'hydra-cluster/config')
+}
+
+/** Ends the head for good, and pays everything in it out on Cardano. Only for tests: the app never does this. */
+export async function closeHead(url: string) {
+  const socket = new WebSocket(`${url.replace(/^http/, 'ws')}/?history=no`)
+  try {
+    await new Promise<void>((done, fail) => {
+      socket.on('error', fail)
+      socket.on('message', (data) => {
+        const { tag } = parseHydra(data.toString())
+        if (tag === 'Greetings') socket.send('{"tag":"Close"}')
+        if (tag === 'ReadyToFanout') socket.send('{"tag":"Fanout"}')
+        if (tag === 'HeadIsFinalized') done()
+      })
+    })
+  } finally {
+    socket.terminate()
+  }
 }
 
 function submit(name: string, args: string[], signers: string[]) {
