@@ -8,3 +8,5 @@ dist-site
 
 deploy/.env
 deploy/keys/
+
+/history

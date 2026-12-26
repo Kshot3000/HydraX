@@ -60,6 +60,8 @@ It asks for Demeter's web address and key, then tells you where to send test ada
 
 Not yet run on a public network. Here it has passed with a Hydra node in offline mode, and opening a head has passed on a private Cardano network.
 
+The server keeps the payment history in the folder set by `HISTORY_DIR`, so it survives a restart and a new head. The history says who paid whom, so treat it as private. `hydrax backup` includes it.
+
 To connect a Hydra node you already run, copy `.env.example` to `.env`, set `HYDRA_API` and run `npm start`. Keep Hydra's zero-fee ledger parameters. Never expose the node's own API to the internet, because anyone who reaches it can close the head. HydraX passes on only balances, payments, deposits and withdrawals.
 
 The Hydra node's wallet pays the Cardano fees for deposits and withdrawals, so keep ada in it. `MIN_DEPOSIT` and per-visitor limits keep that in check. Behind a reverse proxy, set `BEHIND_PROXY=yes`, or all visitors share one limit.

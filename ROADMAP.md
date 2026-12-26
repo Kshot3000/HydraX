@@ -6,10 +6,9 @@ The topmost item that can be done now comes next. Move finished items to “Done
 
 Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bills with friends, send to other wallets. Make those the fastest and easiest before anything else.
 
-1. **Keep history on the server's disk,** so that a restart does not depend on the node's replay.
-2. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
-3. **Repeat payments and subscriptions,** approved by the payer within a limit.
-4. **Trading** between USDCx and ada inside the head. Needs a contract design first.
+1. **Less ada per payment.** Look for a safe way to return the ada that travels with a payment.
+2. **Repeat payments and subscriptions,** approved by the payer within a limit.
+3. **Trading** between USDCx and ada inside the head. Needs a contract design first.
 
 ### What a phone tap can't do
 
@@ -32,6 +31,7 @@ Kshot's priorities (25 December 2026): pay in shops with a phone tap, split bill
 
 ## Done
 
+- The server keeps the newest 20,000 payments on disk, so receipts and shop checks survive a restart, a new head or a lost node
 - A receipt for every payment, and the whole history as a CSV file with a line for each person
 - Pay a list of up to 200 people from a spreadsheet or CSV file, in batches. It goes on after an interruption without paying anyone twice. Batches passed on a real Hydra node with a private Cardano network, and interruptions in the simulated head.
 - Checkout for web shops: a pay button for any website, and a way for the shop's server to check that an order was paid ([guide](docs/checkout.md)). Tested on a real Hydra node with a shop page on another address.

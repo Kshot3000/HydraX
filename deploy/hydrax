@@ -21,7 +21,7 @@ case "${1:-status}" in
     file=/root/hydrax-backup-$(date +%Y%m%d-%H%M).tar.gz
     trap 'docker compose start hydra-node' EXIT
     docker compose stop hydra-node
-    (umask 077 && docker run --rm -v hydrax_head:/backup/head:ro -v "$PWD/keys:/backup/keys:ro" caddy:2-alpine tar cz -C /backup . >"$file")
+    (umask 077 && docker run --rm -v hydrax_head:/backup/head:ro -v hydrax_history:/backup/history:ro -v "$PWD/keys:/backup/keys:ro" caddy:2-alpine tar cz -C /backup . >"$file")
     echo "Saved $file. It holds the node's keys, so keep it private."
     ;;
   update)

@@ -62,7 +62,15 @@ export class History {
   /** Payments by the reference that ends their note. */
   private byRef = new Map<string, Entry[]>()
 
-  constructor(private limit = 20_000) {}
+  /** `keep` hears about everything that changes, to store it. */
+  constructor(
+    private limit = 20_000,
+    private keep: (line: Entry | { settled: string }) => void = () => {},
+  ) {}
+
+  get all(): readonly Entry[] {
+    return this.entries
+  }
 
   know(utxos: Iterable<[string, TxOut]>) {
     for (const [ref, out] of utxos) this.outputs.set(ref, out)
@@ -77,10 +85,14 @@ export class History {
     return tx
   }
 
+  /** Adds what isn't known yet, in the order of time. A Hydra node repeats everything when the server reconnects. */
   add(e: Entry) {
     if (this.seen.has(e.id)) return
+    let at = this.entries.length
+    while (at > 0 && this.entries[at - 1]!.time > e.time) at--
+    if (at === 0 && this.entries.length >= this.limit) return // Older than all that is kept
     this.seen.add(e.id)
-    this.entries.push(e)
+    this.entries.splice(at, 0, e)
     const ref = e.kind === 'payment' && refOf(e.note)
     if (ref) this.byRef.set(ref, [...(this.byRef.get(ref) ?? []), e])
     if (this.entries.length > this.limit) {
@@ -90,13 +102,20 @@ export class History {
       const left = oldRef && this.byRef.get(oldRef)?.filter((x) => x !== old)
       if (oldRef && left) left.length ? this.byRef.set(oldRef, left) : this.byRef.delete(oldRef)
     }
+    this.keep(e)
   }
 
-  /** A head settles one withdrawal at a time, so there is only ever one to mark. Returns whether there was. */
-  settleWithdrawal(): boolean {
-    const pending = this.entries.filter((e) => e.pending)
-    for (const e of pending) e.pending = false
-    return pending.length > 0
+  /** Marks a withdrawal as arrived on Cardano. */
+  settle(id: string) {
+    const e = this.entries.find((x) => x.pending && x.id === id)
+    if (!e) return
+    delete e.pending
+    this.keep({ settled: id })
+  }
+
+  /** Before a replay, which names every output again. */
+  forgetOutputs() {
+    this.outputs.clear()
   }
 
   /** What an address was paid with a reference. Payments from the address itself don't count. */

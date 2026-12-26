@@ -102,7 +102,7 @@ export class PracticeHead implements Head {
     this.history.addTx(txHex, Date.now(), 'withdrawal')
     this.changed()
     setTimeout(() => {
-      this.history.settleWithdrawal()
+      this.history.settle(tx.txId)
       tx.outputs.forEach((o, i) => this.cardano.set(`${tx.txId}#${i}`, o))
       this.changed()
     }, this.stepMs)

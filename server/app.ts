@@ -8,6 +8,7 @@ import { decodeTx } from '../src/core/tx'
 import { type Bill, readBill, tillId } from '../src/core/till'
 import { type Utxo, amountOf, formatAmount, parseAmount } from '../src/core/value'
 import { CardanoLookup } from './cardano'
+import { openHistory } from './historyFile'
 import { HydraError, HydraNode } from './hydra'
 import { HeadMirror } from './mirror'
 
@@ -23,6 +24,8 @@ export interface Config {
   confirmTimeoutMs?: number
   /** Whether a reverse proxy adds the visitor's address. Without one, visitors could make up their own. */
   behindProxy?: boolean
+  /** Keeps the payment history here, so that it outlives this server and the Hydra node. */
+  historyFile?: string
   /** A service with the Blockfrost API, to see what phone wallets hold on Cardano. */
   cardano?: { url: string; key: string }
 }
@@ -38,7 +41,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 export function createApp(config: Config): { server: Server; stop: () => void } {
   const token = config.token ?? USDCX[config.network]
   const node = new HydraNode(config.hydraUrl.replace(/\/$/, ''))
-  const mirror = new HeadMirror(token)
+  const mirror = new HeadMirror(token, config.historyFile ? openHistory(config.historyFile) : undefined)
   const streams = new Set<ServerResponse>()
   const drafts = new Map<string, number>()
   const tills = new Map<string, { bill: Bill; until: number }>()

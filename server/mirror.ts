@@ -13,19 +13,25 @@ export class HeadMirror {
   synced = true
   stalled = false
   parties = 0
-  history = new History()
   private pending = new Map<string, PendingDeposit & { outs: Utxo[] }>()
   private withdrawals = new Map<string, string>()
   /** Withdrawals refused because the head was settling something else. */
   readonly busyFor = new Set<string>()
   private waiting = new Map<string, Set<() => void>>()
 
-  constructor(private readonly token: string) {}
+  /** The withdrawal the operators approved last. A head settles one at a time. */
+  private settling: string | null = null
 
-  /** The node replays everything on each connection, so start from nothing. */
+  constructor(
+    private readonly token: string,
+    readonly history = new History(),
+  ) {}
+
+  /** The node replays everything on each connection. The history stays, and only gains what it missed. */
   reset() {
     this.connected = true
-    this.history = new History()
+    this.history.forgetOutputs()
+    this.settling = null
     this.pending.clear()
     this.withdrawals.clear()
   }
@@ -153,12 +159,17 @@ export class HeadMirror {
         // The request says whose money this was, which matters when it goes to someone else.
         const tx = this.withdrawals.get(e.decommitTxId)
         this.withdrawals.delete(e.decommitTxId)
+        this.settling = e.decommitTxId
         if (tx) this.history.addTx(tx, time, 'withdrawal')
         else this.history.add({ id: e.decommitTxId, kind: 'withdrawal', time, from: fromHydraUtxo(e.utxoToDecommit), to: [], pending: true })
         break
       }
       case 'DecommitFinalized': {
-        if (this.history.settleWithdrawal()) break
+        if (this.settling) {
+          this.history.settle(this.settling)
+          this.settling = null
+          break
+        }
         const outs = fromHydraUtxo(e.distributedUTxO)
         if (outs[0]) this.history.add({ id: outs[0].ref.split('#')[0]!, kind: 'withdrawal', time, from: outs, to: [] })
         break

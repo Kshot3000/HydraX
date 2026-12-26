@@ -4,3 +4,4 @@ dist*
 .env
 deploy/.env
 deploy/keys
+history

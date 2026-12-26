@@ -22,6 +22,7 @@ const alice = person(1)
 const bob = person(2)
 let app: ReturnType<typeof createApp>
 let base: string
+const historyFile = join(mkdtempSync(join(tmpdir(), 'hydrax-history-')), 'preprod.jsonl')
 
 const get = async (path: string) => (await fetch(base + path)).json()
 const post = async (path: string, cborHex: string) => (await fetch(base + path, { method: 'POST', body: JSON.stringify({ cborHex }) })).json()
@@ -38,7 +39,7 @@ beforeAll(async () => {
   docker('run', '-d', '--name', NAME, '-p', `127.0.0.1:${PORT}:4001`, '-v', `${dir}:/data`, IMAGE,
     '--offline-head-seed', '0001', '--initial-utxo', '/data/utxo.json', '--hydra-signing-key', '/data/hydra.sk',
     '--ledger-protocol-parameters', '/data/pp.json', '--persistence-dir', '/data/state', '--api-host', '0.0.0.0', '--api-port', '4001')
-  app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n })
+  app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   await ready()
@@ -93,3 +94,15 @@ test('history survives a restart of the node, without duplicates', async () => {
   await ready()
   await vi.waitFor(async () => expect(await get(path)).toEqual(before), { timeout: 20_000, interval: 200 })
 }, 60_000)
+
+test('history survives a restart of the server, and losing the node', async () => {
+  const path = `/api/activity?addresses=${bob.address}`
+  const before = await get(path)
+  expect(before).toHaveLength(2)
+  app.stop()
+  docker('rm', '-f', NAME)
+  app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })
+  await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
+  base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
+  expect(await get(path)).toEqual(before)
+})
