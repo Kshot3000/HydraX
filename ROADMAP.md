@@ -21,14 +21,22 @@ Nothing is left that can be built without the owner. The next section says what 
 - A till sticker written and tapped with real phones.
 - The phone wallet tried on a real iPhone and a real Android phone. So far it has only passed in Chrome with a simulated passkey.
 - Preprod test with real wallets (Lace, Eternl and others). Some wallets may refuse to sign for money they can't see on Cardano.
-- Before mainnet: a security review that includes the trade contract, several independent operators, and legal advice on running a payment service.
+- Before mainnet: a security review that includes the trade and cash drawer contracts, several independent operators, and legal advice on running a payment service.
 
 ## Ground rules
 
 - HydraX is open source under Apache 2.0. Only add dependencies with a compatible open source license.
 
+## For retail chains, later
+
+- One head office over several heads, for more registers than one head carries
+- Head office with several people, who must agree before money leaves
+- Bringing registers' refund floats back after a head closes
+- Notifications that survive a server restart
+
 ## Done
 
+- HydraX for a chain of stores ([guide](docs/retail.md)): a cash drawer contract, registers, head office, an API with notifications, and a benchmark. A day with 40 registers and 801 sales passed on a real Hydra node, with the browser screens clicked through. A head with three operators took 138 sales a second. Drawers were also collected on Cardano after closing a real head. The contract isn't audited.
 - Trade offers that go to Cardano when a head closes can be taken back there. Checked by closing a real head on a private Cardano network, also with a phone wallet.
 - Trading between USDCx and ada inside the head, through a contract that moves both sides at once. Fair trades passed and four kinds of cheating were refused on a real Hydra node, and two phone wallets traded through the app. The contract isn't audited.
 - Payments that repeat every week or month, a set number of times that the payer approves, also from a payment link. Each date is paid once, even after an interruption. Checked with phone wallets on a real Hydra node by moving the phone's clock. Paying while the app is closed would need a contract.

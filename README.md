@@ -10,6 +10,7 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 - Split a bill with one link, equally or with an amount for each friend. See who has paid, and remind the others
 - Get paid with a QR code or link that turns to “Paid” by itself
 - Create a wallet on your phone that opens with your face, fingerprint or screen lock, with a recovery phrase that works in other Cardano wallets
+- **Run a whole chain of stores** ([guide](docs/retail.md)): registers with a cash drawer that only head office can empty, live sales from every store, refunds, sales tax, CSV exports, and an API with notifications for the registers a chain already has
 - Take payments in a shop: customers tap an NFC sticker, or scan a printed code, and see your current bill
 - Take payments on a website, with [a pay button](docs/checkout.md) that takes two lines of code
 - Send a receipt for any payment, and save your history for a spreadsheet
@@ -18,6 +19,20 @@ Pay and get paid in [USDCx](https://usdcx.iog.io/) on Cardano, instantly and wit
 - Practice mode: the whole app with a simulated head and play money
 
 **Status:** early. Payments, deposits and withdrawals are tested with a real hydra-node (2.5.0) on a private Cardano network. The phone wallet has passed in Chrome with a simulated passkey, not yet on real phones. HydraX has not been tried on a public network or with real wallet extensions, and nothing has been audited. Use the preprod test network. What comes next is in [ROADMAP.md](ROADMAP.md).
+
+## For retail chains
+
+[**Open a store with play money**](https://hydrax.kshot.tech/retail.html?practice), or read [how it works](docs/retail.md).
+
+Each register's cash drawer is one output at a contract that every sale tops up. The customer adds no ada, a register stays one output however much it sells, and neither the cashier nor the server can touch the money. That design needs a new output for every sale, which on Cardano means one sale per block. In a Hydra head it runs at over a hundred sales a second.
+
+| Measured on one 4-core machine, hydra-node 2.5.0 | |
+| --- | --- |
+| Three operators, each signing every sale, 200 registers | **138 sales a second** at most |
+| The same at a steady 49 a second | half paid within **0.37 s**, all within 0.53 s |
+| Collecting the money of 200 registers | under **1 second**, no fee |
+
+`npm run bench` measures it on your machine, and `npm run demo:stores` films a day with 40 registers and 801 sales on a real Hydra head.
 
 ## Try it
 
@@ -37,7 +52,7 @@ With Docker and git, this starts a private Cardano network and a real Hydra node
 
 ```shell
 npm install
-npm run demo       # then open http://localhost:8787/app.html
+npm run demo       # then open http://localhost:8787/app.html, or /retail.html for stores
 ```
 
 Each wallet you create gets 100 test tokens on Cardano that stand in for USDCx, ready to add to the head. The first start downloads the Cardano and Hydra images. Deposits take seconds here because the network uses short waiting times.
@@ -78,15 +93,16 @@ browser + wallet  ──►  HydraX server  ──►  hydra-node  ◄──► 
 | --- | --- |
 | `src/core` | Transactions, payments, history and the simulated head. Runs in the browser and on the server. |
 | `src/app` | The app (`app.html`) |
+| `src/retail` | Registers and head office for a chain of stores (`retail.html`) |
 | `src/site` | The public website (`index.html`) |
-| `contracts` | The contract that holds trade offers, written in [Aiken](https://aiken-lang.org). `plutus.json` is what it compiles to. |
+| `contracts` | The contracts that hold trade offers and a register's money, written in [Aiken](https://aiken-lang.org). `plutus.json` is what it compiles to. |
 | `server` | The server between the website and the Hydra node |
 | `test` | Tests |
 
 Facts worth knowing before you rely on it:
 
 - **Who can take the money.** Every head operator must approve each change, so balances are safe while at least one operator is honest. A single-operator head means trusting that operator completely.
-- **Ada travels with every payment.** Cardano requires about 1.2 ada in every output that holds a token, and Hydra keeps that rule. When the recipient uses a HydraX phone wallet and has about 3 ada or more left without it, their app sends that ada back to the payer the next time it is open. It checks the signed payment itself to see who paid, so a dishonest server can't redirect the ada. Browser wallets ask for every signature, so there the recipient keeps the ada, as with payments out to Cardano.
+- **Ada travels with every payment.** Cardano requires about 1.2 ada in every output that holds a token, and Hydra keeps that rule. When the recipient uses a HydraX phone wallet and has about 3 ada or more left without it, their app sends that ada back to the payer the next time it is open. It checks the signed payment itself to see who paid, so a dishonest server can't redirect the ada. Browser wallets ask for every signature, so there the recipient keeps the ada, as with payments out to Cardano. Sales at a chain's registers need no ada at all.
 - **Repeat payments need the app.** The payer approves an amount, how often, and how many times. HydraX holds no keys, so a phone wallet makes each payment when the app is open on or after its date, and a browser wallet asks for a signature. The schedule stays on that device. After several missed dates the payer decides whether to pay or skip them.
 - **Trade offers wait at a contract** ([offer.ak](contracts/validators/offer.ak)), not with a person. It lets an offer go only when its exact price reaches the owner in the same transaction, or when the owner takes it back. An offer is taken whole or not at all. Nobody has audited the contract. If a head closes, open offers move to Cardano under the same rules. HydraX shows them to their owners under “Left on Cardano”, to take back for a Cardano fee of about 0.3 ada.
 - **Deposits take a little over an hour** with Hydra's standard settings. Withdrawals take a Cardano transaction.
@@ -106,6 +122,7 @@ npm run dev          # the website and app, at http://localhost:5173
 npm test
 npm run typecheck
 npm run demo         # the app on a real Hydra head, with test money, needs Docker
+npm run bench        # how many sales a second a Hydra head takes, needs Docker
 npm run test:node    # on a real hydra-node and a private Cardano network, needs Docker
 ```
 

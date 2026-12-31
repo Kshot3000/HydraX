@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => {
   process.env.VITE_APP_URL ??= 'app.html'
   process.env.VITE_PRACTICE_URL ??= 'app.html?practice'
   process.env.VITE_RETAIL_URL ??= mode === 'site' ? 'https://hydrax.kshot.tech/retail.html?practice' : 'retail.html?practice'
+  // The film is too large to go inside a single page.
+  process.env.VITE_FILM_URL ??= `${mode === 'site' ? 'https://hydrax.kshot.tech' : '.'}/stores`
   return {
     base: './',
     plugins: [react(), linkPreview(), single ? viteSingleFile() : installable()],

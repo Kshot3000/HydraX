@@ -105,6 +105,22 @@ article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
 .how li:nth-child(2) { background: var(--go); color: var(--goink); }
 .how li strong { font-weight: 500; font-size: clamp(30px, 3vw, 42px); line-height: 1.05; letter-spacing: -0.035em; margin-top: 44px; }
 
+.retail { display: grid; gap: 28px; }
+.retail .words { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px clamp(40px, 8vw, 120px); align-items: end; }
+.retail .act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+.retail .act a:last-child { font-weight: 600; color: var(--ink); }
+.retail figure { margin: 20px 0 0; }
+.retail video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 28px; border: 1px solid var(--line); background: #050607; }
+.retail figcaption, .retail .measured { padding-top: 14px; font-size: 16px; color: var(--soft); }
+.retail code { font: 15px ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
+.numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 32px 0 0; }
+.numbers div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 10px; padding-top: 24px; border-top: 1px solid var(--line); }
+.numbers dd { margin: 0; font-size: clamp(52px, 7.4vw, 104px); font-weight: 500; line-height: 1; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+.numbers dt { max-width: 17em; color: var(--soft); }
+.retail ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+.retail li { display: grid; align-content: start; gap: 12px; padding: 28px; border-radius: 28px; background: var(--band); }
+.retail li p { color: var(--soft); }
+
 .safety { background: var(--band); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px clamp(40px, 8vw, 120px); align-items: center; }
 .count { display: flex; align-items: center; gap: 8px; }
 .count legend { float: left; font-weight: 600; margin-right: 8px; }
@@ -149,7 +165,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0 26px; }
 
 @media (max-width: 860px) {
   header nav { display: none; }
-  .hero, article, .how .words, .how ol, .safety, .columns, .ask, .source { grid-template-columns: minmax(0, 1fr); }
+  .hero, article, .how .words, .how ol, .retail .words, .retail ol, .numbers, .safety, .columns, .ask, .source { grid-template-columns: minmax(0, 1fr); }
   .hero { padding-block: 28px 72px; }
   .phone { width: 318px; border-radius: 48px; }
   .phone > div { height: 640px; border-radius: 38px; }
