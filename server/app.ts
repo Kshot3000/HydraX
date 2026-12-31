@@ -4,14 +4,19 @@ import { extname, join, normalize } from 'node:path'
 import { HEAD_BUSY, TOO_FAST, type Status, readOut, toJson } from '../src/core/api'
 import { type Network, USDCX, checkAddress } from '../src/core/network'
 import { refOf } from '../src/core/ledger'
+import { drawerAddress, drawerDatum } from '../src/core/drawer'
 import { offerAddress } from '../src/core/trade'
 import { decodeTx } from '../src/core/tx'
 import { type Bill, readBill, tillId } from '../src/core/till'
 import { type Utxo, amountOf, formatAmount, parseAmount } from '../src/core/value'
 import { CardanoLookup } from './cardano'
 import { openHistory } from './historyFile'
-import { HydraError, HydraNode } from './hydra'
+import { type HydraEvent, HydraError, HydraNode } from './hydra'
 import { HeadMirror } from './mirror'
+import { NotFound, ShopApi, Unauthorized, showCharge } from './shopApi'
+import { openShops } from './shopFile'
+import { UtxoSet } from './utxoSet'
+import { Webhooks } from './webhooks'
 
 export interface Config {
   hydraUrl: string
@@ -27,6 +32,12 @@ export interface Config {
   behindProxy?: boolean
   /** Keeps the payment history here, so that it outlives this server and the Hydra node. */
   historyFile?: string
+  /** How many sales customers behind one internet address can pay in a minute. */
+  salesPerMinute?: number
+  /** Keeps chains of shops and their sales here. */
+  shopFile?: string
+  /** Tells a chain's own server about a sale. Only tests replace this. */
+  notify?: (url: string, secret: string, body: string) => Promise<void>
   /** A service with the Blockfrost API, to see what phone wallets hold on Cardano. */
   cardano?: { url: string; key: string }
 }
@@ -37,50 +48,91 @@ const MAX_BODY = 128 * 1024
 const DRAFT_LIFETIME = 15 * 60_000
 const BILL_LIFETIME = 15 * 60_000
 const MAX_TILLS = 10_000
+const HEARTBEAT = 25_000
+/** These come with every payment, and are followed closely enough to know whom they touch. */
+const PAYMENT_EVENTS = ['TxValid', 'TxInvalid', 'SnapshotConfirmed']
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
 
 export function createApp(config: Config): { server: Server; stop: () => void } {
   const token = config.token ?? USDCX[config.network]
   const node = new HydraNode(config.hydraUrl.replace(/\/$/, ''))
   const mirror = new HeadMirror(token, config.historyFile ? openHistory(config.historyFile) : undefined)
-  const streams = new Set<ServerResponse>()
+  /** Open pages, and whose money each of them shows. */
+  const streams = new Map<ServerResponse, Set<string> | null>()
   const drafts = new Map<string, number>()
   const tills = new Map<string, { bill: Bill; until: number }>()
   const limits = new RateLimits()
   const cardano = config.cardano && new CardanoLookup(config.cardano.url, config.cardano.key)
   let rules: Awaited<ReturnType<HydraNode['rules']>> | undefined
-  let utxos: Promise<Utxo[]> | undefined
+  const utxos = new UtxoSet(node.utxo, (all) => mirror.history.know(all.map((u) => [u.ref, u])))
 
-  let notify: NodeJS.Timeout | undefined
-  const changed = () => {
-    utxos = undefined
-    notify ??= setTimeout(() => {
-      notify = undefined
-      for (const s of streams) s.write('data: changed\n\n')
+  const hooks = new Webhooks(config.notify)
+  const shops = openShops(config.shopFile, config.network, token, (chain, e) => {
+    shopApi.tell(chain, e)
+    if (chain.hook && e.type !== 'charge.created') hooks.post(chain.hook.url, chain.hook.secret, toJson({ type: e.type, charge: showCharge(e.charge) }))
+  })
+  const shopApi = new ShopApi({ network: config.network, token, shops, utxosAt: (a) => utxos.at(a), limit: (key, n) => limits.use(key, n), body: readBody, input: userInput })
+
+  // Pages only hear about their own money. In a busy head, telling everyone about everything would be too much.
+  let telling: NodeJS.Timeout | undefined
+  let touched = new Set<string>()
+  let everyone = false
+  const changed = (who?: Iterable<string>) => {
+    if (who) for (const a of who) touched.add(a)
+    else everyone = true
+    telling ??= setTimeout(() => {
+      for (const [s, mine] of streams) if (everyone || !mine || [...mine].some((a) => touched.has(a))) s.write('data: changed\n\n')
+      telling = undefined
+      touched = new Set()
+      everyone = false
     }, 30)
   }
+  const heartbeat = setInterval(() => {
+    for (const s of streams.keys()) s.write(': still here\n\n')
+    shopApi.beat()
+  }, HEARTBEAT)
+  heartbeat.unref()
+
+  mirror.onPayment = (hex) => utxos.apply(hex)
+  mirror.history.heard = (e) => {
+    shops.saw(e)
+    changed([...e.from, ...e.to].map((o) => o.address))
+  }
+  // Sales that were paid just before the server stopped.
+  for (const e of mirror.history.all) shops.saw(e)
+
+  const handle = (e: HydraEvent) => {
+    mirror.handle(e)
+    const moved = e.tag === 'SnapshotConfirmed' && (e.snapshot.utxoToCommit || e.snapshot.utxoToDecommit)
+    if (PAYMENT_EVENTS.includes(e.tag) && !moved) return
+    utxos.doubt()
+    changed()
+  }
+  /** Events that wait until it's known who holds what, so that every payment can be told apart. */
+  let held: HydraEvent[] | null = null
   const unfollow = node.follow({
-    connected: () => mirror.reset(),
+    connected: () => {
+      held = null
+      mirror.reset()
+    },
     event: (e) => {
-      mirror.handle(e)
-      changed()
+      if (held) return void held.push(e)
+      handle(e)
+      if (e.tag !== 'Greetings') return
+      const mine: HydraEvent[] = (held = [])
+      const go = () => {
+        if (held !== mine) return
+        held = null
+        mine.forEach(handle)
+      }
+      utxos.ready().then(go, go)
     },
     lost: () => {
       mirror.connected = false
+      utxos.doubt()
       changed()
     },
   })
-
-  const currentUtxos = () => {
-    if (!utxos) {
-      const mine = node.utxo()
-      utxos = mine
-      mine.catch(() => {
-        if (utxos === mine) utxos = undefined
-      })
-    }
-    return utxos
-  }
 
   /** Takes a paid bill off its till, even if the shop's own screen is closed, so the next customer can't pay it again. */
   const paidAtTill = (note: string | undefined) => {
@@ -115,7 +167,8 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
     const route = `${req.method} ${url.pathname.slice(4)}`
     const forwarded = config.behindProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : ''
     const who = forwarded || (req.socket.remoteAddress ?? '')
-    if (req.method === 'POST') limits.use(`post ${who}`, 60)
+    if (url.pathname.startsWith('/api/v1/')) return shopApi.handle(req, res, url, who)
+    if (req.method === 'POST' && route !== 'POST /pay') limits.use(`post ${who}`, 60)
 
     switch (route) {
       case 'GET /status': {
@@ -132,8 +185,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         return status
       }
       case 'GET /utxos': {
-        const mine = new Set(addressesOf(url))
-        return (await currentUtxos()).filter((u) => mine.has(u.address))
+        return utxos.at(addressesOf(url))
       }
       case 'GET /cardano': {
         limits.use(`lookup ${who}`, 60)
@@ -167,15 +219,28 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       case 'GET /deposits':
         return mirror.deposits(addressesOf(url))
       case 'GET /events': {
+        const mine = url.searchParams.has('addresses') ? new Set(addressesOf(url)) : null
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' })
         res.write(': connected\n\n')
-        streams.add(res)
+        streams.set(res, mine)
         res.on('close', () => streams.delete(res))
         return undefined
       }
       case 'GET /till': {
-        const shown = tills.get(url.searchParams.get('id') ?? '')
+        const id = url.searchParams.get('id') ?? ''
+        const shown = tills.get(id)
+        const sale = shops.billAt(id, url.searchParams.get('ref') ?? undefined)
+        if (sale) return { bill: sale }
         return { bill: shown && shown.until > Date.now() ? shown.bill : null }
+      }
+      case 'GET /drawer': {
+        const q = (name: string) => url.searchParams.get(name) ?? ''
+        const datum = userInput(() => {
+          if (!/^[0-9a-f]{24}$/.test(q('id'))) throw new Error('Unknown register')
+          return drawerDatum(checkAddress(q('owner'), config.network), q('id'), token)
+        })
+        // Anyone can add another drawer with the same data. That only gives money to the shop, so any will do.
+        return { drawer: (await utxos.at([drawerAddress(config.network)])).find((u) => u.datum === datum) ?? null }
       }
       case 'POST /till': {
         const body = await readBody(req)
@@ -190,6 +255,9 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       case 'POST /pay': {
         const hex = txFrom(await readBody(req))
         const tx = decodeTx(hex)
+        // Customers in a store often share one address, so sales have more room.
+        if (shops.awaits(tx.note)) limits.use(`sale ${who}`, config.salesPerMinute ?? 1_200)
+        else limits.use(`post ${who}`, 60)
         const confirmed = (await node.submit(hex)) || (await mirror.confirmed(tx.txId, config.confirmTimeoutMs ?? 15_000))
         paidAtTill(tx.note)
         return { confirmed }
@@ -220,9 +288,10 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
         limits.use(`cardano ${who}`, 6)
         if (!cardano) throw new BadRequest('This server can’t look up Cardano')
         const hex = txFrom(await readBody(req))
-        // Only relay what takes an offer back, not any Cardano transaction.
+        // Only relay what takes an offer or a register's money back, not any Cardano transaction.
         const { inputs } = decodeTx(hex)
-        if (!(await cardano.utxos(offerAddress(config.network))).some((u) => inputs.includes(u.ref))) throw new BadRequest('That offer is no longer there')
+        const left = await Promise.all([offerAddress(config.network), drawerAddress(config.network)].map((a) => cardano.utxos(a)))
+        if (!left.flat().some((u) => inputs.includes(u.ref))) throw new BadRequest('That is no longer there')
         await node.submitToCardano(hex)
         cardano.forget()
         return {}
@@ -260,7 +329,7 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
       const out = await api(req, res, url)
       if (out !== undefined) res.setHeader('content-type', 'application/json').end(toJson(out))
     } catch (e) {
-      const status = e instanceof HydraError ? e.status : e instanceof TooMany ? 429 : e instanceof BadRequest ? 400 : 500
+      const status = e instanceof HydraError ? e.status : e instanceof TooMany ? 429 : e instanceof Unauthorized ? 401 : e instanceof NotFound ? 404 : e instanceof BadRequest ? 400 : 500
       if (status === 500) console.error(e)
       if (res.headersSent) return void res.end()
       res.writeHead(status, { 'content-type': 'application/json' }).end(toJson({ error: status === 500 ? 'Something went wrong on the server' : (e as Error).message }))
@@ -271,8 +340,11 @@ export function createApp(config: Config): { server: Server; stop: () => void } 
     server,
     stop: () => {
       unfollow()
-      clearTimeout(notify)
-      for (const s of streams) s.end()
+      clearTimeout(telling)
+      clearInterval(heartbeat)
+      hooks.stop()
+      shopApi.stop()
+      for (const s of streams.keys()) s.end()
       server.close()
     },
   }
@@ -293,11 +365,11 @@ function txFrom(body: any): string {
   return hex
 }
 
-async function readBody(req: IncomingMessage): Promise<any> {
+async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<any> {
   const parts: Buffer[] = []
   let size = 0
   for await (const part of req) {
-    if ((size += part.length) > MAX_BODY) throw new BadRequest('Request too large')
+    if ((size += part.length) > max) throw new BadRequest('Request too large')
     parts.push(part)
   }
   return userInput(() => {

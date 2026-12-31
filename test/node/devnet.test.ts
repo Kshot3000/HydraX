@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createApp } from '../../server/app'
 import { openHead } from '../../server/openHead'
 import { type Head, readOut, toJson } from '../../src/core/api'
+import { buildCollectOnCardano, buildOpen, buildSale, checkDrawer, drawerAddress } from '../../src/core/drawer'
 import { buildPayment, buildSend, buildSplit, buildWithdrawal, checkDraft, planDeposit } from '../../src/core/payments'
 import { planPayout, runPayout } from '../../src/core/payout'
 import { type CardanoRules, buildOffer, buildTakeBackOnCardano, offerAddress, readOffer } from '../../src/core/trade'
@@ -136,7 +137,7 @@ test('a list is paid in batches, and one that is asked for twice goes out once',
   expect(heard.some((h) => h.includes('waits'))).toBe(true)
 }, 100_000)
 
-test('after the head closes, an offer waits on Cardano and only its owner gets it back', async () => {
+test('after the head closes, offers and cash drawers wait on Cardano and only their owner gets them back', async () => {
   const at = offerAddress('preprod')
   const terms = await import('../../src/core/network')
   const was = terms.USDCX.preprod
@@ -144,6 +145,12 @@ test('after the head closes, an offer waits on Cardano and only its owner gets i
   const offer = buildOffer(await money(alice.address), 'usdcx', 4_000_000n, 6_000_000n, alice.address, 'preprod', rules)
   terms.USDCX.preprod = was
   expect(await post('/api/pay', { cborHex: alice.sign(offer.hex) })).toEqual({ confirmed: true })
+  // Alice also has a shop with two registers, where Bob buys something.
+  const ids = ['01', '02'].map((n) => n.repeat(12))
+  expect(await post('/api/pay', { cborHex: alice.sign(buildOpen(ids, await money(alice.address), alice.address, 'preprod', rules).hex) })).toEqual({ confirmed: true })
+  const costs = (await get('/api/status')).contractCosts.map(BigInt)
+  const drawer = checkDrawer(readOut((await get(`/api/drawer?id=${ids[0]}&owner=${alice.address}`)).drawer), 'preprod', alice.address, ids[0]!, token)
+  expect(await post('/api/pay', { cborHex: bob.sign(buildSale(drawer, 1_500_000n, await money(bob.address), bob.address, rules, costs).hex) })).toEqual({ confirmed: true })
   const inHead = sum(await money(alice.address))
   const before = sum(onCardano(alice.address))
   await closeHead(hydraUrl)
@@ -170,4 +177,16 @@ test('after the head closes, an offer waits on Cardano and only its owner gets i
   expect(await post('/api/offer/reclaim', { cborHex: alice.sign(back.hex) })).toEqual({})
   await soon(() => expect(onCardano(at)).toEqual([]))
   expect(sum(onCardano(alice.address))).toBe(before + inHead + 4_000_000n)
+
+  const shut = await soon(async () => {
+    const found = (await get(`/api/cardano?addresses=${drawerAddress('preprod')}`)).map(readOut) as Utxo[]
+    expect(found).toHaveLength(2)
+    return found
+  })
+  const robbed = buildCollectOnCardano(shut, onCardano(carol.address), carol.address, cardano)
+  expect((await post('/api/offer/reclaim', { cborHex: carol.sign(robbed.hex) })).error).toBeTruthy()
+  const collected = buildCollectOnCardano(shut, onCardano(alice.address), alice.address, cardano)
+  expect(await post('/api/offer/reclaim', { cborHex: alice.sign(collected.hex) })).toEqual({})
+  await soon(() => expect(onCardano(drawerAddress('preprod'))).toEqual([]))
+  expect(sum(onCardano(alice.address))).toBe(before + inHead + 5_500_000n)
 }, 100_000)

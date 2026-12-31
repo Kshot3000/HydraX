@@ -1,14 +1,12 @@
 // Runs the server against a real hydra-node in offline mode: a real head ledger, without Cardano.
 // Needs Docker. Start it with `npm run test:node`.
-import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import plutus from '../../contracts/plutus.json'
 import { createApp } from '../../server/app'
-import { toHydraUtxo, writeHydra } from '../../server/hydra'
 import { findAdaBack } from '../../src/core/adaBack'
 import { type Head, type Status, readOut } from '../../src/core/api'
 import { buildPayment, buildSplit, buildWithdrawal } from '../../src/core/payments'
@@ -17,11 +15,10 @@ import { buildTx, decodeTx, minLovelace } from '../../src/core/tx'
 import { type Offer, buildAccept, buildOffer, buildTakeBack, offerAddress, readOffer } from '../../src/core/trade'
 import { type Utxo, type Value, addValues, subtract } from '../../src/core/value'
 import { person, rules, token, utxo } from '../helpers'
+import { docker, startOffline } from './offline'
 
-const IMAGE = 'ghcr.io/cardano-scaling/hydra-node:2.5.0'
 const NAME = `hydrax-test-${process.pid}`
 const PORT = 14001
-const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const alice = person(1)
 const bob = person(2)
 let app: ReturnType<typeof createApp>
@@ -35,14 +32,7 @@ const held = async (address: string) => (await money(address)).reduce((n, u) => 
 const ready = () => vi.waitFor(async () => expect((await get('/api/status')) as Status).toMatchObject({ ready: true }), { timeout: 30_000, interval: 200 })
 
 beforeAll(async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hydrax-node-'))
-  chmodSync(dir, 0o777)
-  writeFileSync(join(dir, 'utxo.json'), writeHydra(toHydraUtxo([utxo(alice.address, { lovelace: 20_000_000n, [token]: 100_000_000n })])))
-  copyFileSync(new URL('protocol-parameters.json', import.meta.url), join(dir, 'pp.json'))
-  docker('run', '--rm', '-v', `${dir}:/data`, IMAGE, 'gen-hydra-key', '--output-file', '/data/hydra')
-  docker('run', '-d', '--name', NAME, '-p', `127.0.0.1:${PORT}:4001`, '-v', `${dir}:/data`, IMAGE,
-    '--offline-head-seed', '0001', '--initial-utxo', '/data/utxo.json', '--hydra-signing-key', '/data/hydra.sk',
-    '--ledger-protocol-parameters', '/data/pp.json', '--persistence-dir', '/data/state', '--api-host', '0.0.0.0', '--api-port', '4001')
+  startOffline(NAME, PORT, [utxo(alice.address, { lovelace: 20_000_000n, [token]: 100_000_000n })])
   app = createApp({ hydraUrl: `http://127.0.0.1:${PORT}`, network: 'preprod', minDeposit: 1n, historyFile })
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
@@ -122,10 +112,10 @@ test('trades: the real contract lets through what was agreed, and nothing else',
   // Bob tries to cheat.
   const bobs = await money(bob.address)
   const rest = (out: Value, ...inputs: Utxo[]) => ({ address: bob.address, value: subtract(addValues(...inputs.map((u) => u.value)), out) })
-  const accept = { input: one.utxo, script: plutus.validators[0]!.compiledCode, costs, redeemer: 'd87a8100' }
+  const accept = { input: one.utxo, script: plutus.validators.find((v) => v.title === 'offer.offer.spend')!.compiledCode, costs, redeemer: 'd87a8100' }
   const less = { ...one.price, lovelace: one.price.lovelace! - 1n }
   const refused = async (tx: { hex: string }) => expect((await send(bob, tx)).error).toMatch(/rejected/)
-  await refused(buildTakeBack(one, bobs, bob.address, rules, costs))
+  await refused(buildTakeBack({ ...one, owner: bob.address }, bobs, bob.address, rules, costs))
   await refused(buildTx(bobs, [{ address: alice.address, value: less }, rest(less, ...bobs, one.utxo)], undefined, accept))
   await refused(buildTx(bobs, [{ address: bob.address, value: one.price }, rest(one.price, ...bobs, one.utxo)], undefined, accept))
   await refused(buildTx(bobs, [{ address: alice.address, value: one.price, datum: '00' }, rest(one.price, ...bobs, one.utxo)], undefined, accept))

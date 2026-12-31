@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import type { Head, Status } from '../core/api'
+import { payRegister } from '../core/checkout'
 import { USDCX, checkAddress } from '../core/network'
 import { buildPayment, buildSend } from '../core/payments'
 import type { RepeatPlan } from '../core/repeat'
@@ -82,6 +83,13 @@ export function Send({ head, status, wallet, utxos, amount, request, repeats, pe
         () => {},
       )
   }, [head, unknown])
+  // A chain's register has a cash drawer, which takes a payment without any ada.
+  const [drawer, setDrawer] = useState(false)
+  const till = request?.till
+  const owner = request?.to
+  useEffect(() => {
+    if (till && owner) head.drawer(till, owner).then((d) => setDrawer(!!d), () => {})
+  }, [head, till, owner])
   const only = !request && to.length === 1 ? to[0]! : null
   const checking = !request && to.some((a) => !(a in known))
   const goesToCardano = (a: string) => !request && (place[a] ?? (known[a] === false ? 'cardano' : 'head')) === 'cardano'
@@ -133,6 +141,16 @@ export function Send({ head, status, wallet, utxos, amount, request, repeats, pe
         return done({ amount: total, title: `On its way to ${who}`, detail, ...stranger })
       }
       const confirmed = await spending(wallet.address, async () => {
+        if (request?.till) {
+          const sign = async (hex: string) => {
+            progress('Confirm in your wallet')
+            const signed = addSignatures(hex, await wallet.sign(hex))
+            progress('Paying')
+            return signed
+          }
+          const paid = await payRegister(head, status, rules, { ...request, till: request.till, note: paymentNote(request) }, { address: wallet.address, addresses: wallet.addresses, sign })
+          if (paid) return paid.confirmed
+        }
         const tx = build(await head.utxos(wallet.addresses))
         progress('Confirm in your wallet')
         const signed = addSignatures(tx.hex, await wallet.sign(tx.hex))
@@ -158,7 +176,7 @@ export function Send({ head, status, wallet, utxos, amount, request, repeats, pe
         </div>
         <Message message={message} />
         {plan && <p className="promise">{promise(each, plan)}</p>}
-        <Cost ada={ada} stays />
+        {drawer ? <p className="cost">No payment fee, and none of your ada goes with it.</p> : <Cost ada={ada} stays />}
         <button className="main" disabled={!!busy || !status.ready}>
           {busy ?? button}
         </button>

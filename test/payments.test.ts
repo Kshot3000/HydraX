@@ -124,6 +124,8 @@ test('shares of a split bill always cover it', () => {
   for (const total of [1n, 9_990_000n, 123_456_789n]) for (let n = 1; n <= 30; n++) expect(shareOf(total, n) * BigInt(n)).toBeGreaterThanOrEqual(total)
   const r = newRequest(alice.address, 3_340_000n, 'Dinner', 2)
   expect(readRequest(new URL(requestLink(r, 'https://example.com/app.html')).hash, 'preprod')).toEqual(r)
+  const atRegister = { ...r, till: 'ab'.repeat(12) }
+  expect(readRequest(new URL(requestLink(atRegister, 'https://example.com/app.html')).hash, 'preprod')).toEqual(atRegister)
 })
 
 test('friends can owe different amounts on one link', async () => {

@@ -5,7 +5,9 @@ import { History } from './ledger'
 import { USDCX, addressFromHex, parseAddress } from './network'
 import type { DepositPlan } from './payments'
 import { buildTx, decodeTx, hash224, minLovelace } from './tx'
-import { checkOffer } from './trade'
+import { checkDrawerRun, drawerAddress, drawerDatum, isDrawer } from './drawer'
+import { checkOffer, isOffer } from './trade'
+import { type Chain, type Desk, type ShopEvent, Shops } from './shops'
 import { type Bill, tillId } from './till'
 import { type TxOut, type Utxo, type Value, addValues, amountOf, isZero, subtract } from './value'
 
@@ -29,7 +31,10 @@ export function checkTx(txHex: string, utxo: Map<string, TxOut>, coinsPerByte: b
   if (tx.signers.some((s) => !signers.has(s))) throw new Error('Missing signature')
   spent.forEach((o, i) => {
     const key = keyOf(o)
-    if (key === null) checkOffer(tx, tx.inputs[i]!, o, (ref) => keyOf(utxo.get(ref)!) === null)
+    const isScript = (ref: string) => keyOf(utxo.get(ref)!) === null
+    if (key === null && isDrawer(o.address)) checkDrawerRun(tx, tx.inputs[i]!, o, isScript)
+    else if (key === null && isOffer(o.address)) checkOffer(tx, tx.inputs[i]!, o, isScript)
+    else if (key === null) throw new Error('Funds held by a script cannot be spent here')
     else if (!signers.has(key)) throw new Error('Missing signature')
   })
   const difference = subtract(addValues(...spent.map((o) => o.value)), addValues(...tx.outputs.map((o) => o.value), { lovelace: tx.fee }))
@@ -43,6 +48,7 @@ export function checkTx(txHex: string, utxo: Map<string, TxOut>, coinsPerByte: b
 
 // Stands in for the script that holds deposits on Cardano.
 const DEPOSIT_ADDRESS = addressFromHex('70' + '00'.repeat(28))
+const AT_DRAWERS = drawerAddress('preprod')
 const changeOf = (plan: DepositPlan) => subtract(addValues(...plan.inputs.map((u) => u.value)), plan.deposit.value)
 
 /** A stand-in for a Hydra head that runs in the browser with play money. */
@@ -54,12 +60,21 @@ export class PracticeHead implements Head {
   private history = new History()
   private listeners = new Set<() => void>()
   private tills = new Map<string, Bill>()
+  /** By what is written on them. */
+  private drawers = new Map<string, Utxo>()
   private transactions = new Map<string, string>()
   private counter = 0
   private readonly token = USDCX.preprod
   private readonly coinsPerByte = 4310n
 
-  constructor(private stepMs = 2500) {}
+  private desks = new Set<{ chain: string; register?: string; heard: (e: ShopEvent) => void }>()
+  private readonly shops = new Shops('preprod', this.token, undefined, (chain, e) => {
+    for (const d of this.desks) if (d.chain === chain.id && (!d.register || d.register === e.charge.register)) d.heard(e)
+  })
+
+  constructor(private stepMs = 2500) {
+    this.history.heard = (e) => this.shops.saw(e)
+  }
 
   private changed = () => this.listeners.forEach((l) => l())
   private nextRef = () => `${(++this.counter).toString(16).padStart(64, '0')}#0`
@@ -101,7 +116,12 @@ export class PracticeHead implements Head {
   async pay(txHex: string) {
     const tx = checkTx(txHex, this.head, this.coinsPerByte)
     for (const ref of tx.inputs) this.head.delete(ref)
-    tx.outputs.forEach((o, i) => this.head.set(`${tx.txId}#${i}`, o))
+    for (const [d, u] of this.drawers) if (tx.inputs.includes(u.ref)) this.drawers.delete(d)
+    tx.outputs.forEach((o, i) => {
+      const ref = `${tx.txId}#${i}`
+      this.head.set(ref, o)
+      if (o.address === AT_DRAWERS && o.datum) this.drawers.set(o.datum, { ref, ...o })
+    })
     this.history.addTx(txHex, Date.now())
     this.transactions.set(tx.txId, txHex)
     this.changed()
@@ -170,12 +190,48 @@ export class PracticeHead implements Head {
     throw new Error('Practice mode has no Cardano')
   }
 
-  async tillBill(id: string) {
-    return this.tills.get(id) ?? null
+  async tillBill(id: string, ref?: string) {
+    return this.shops.billAt(id, ref) ?? this.tills.get(id) ?? null
+  }
+  async drawer(id: string, owner: string) {
+    const datum = drawerDatum(owner, id, this.token)
+    return this.drawers.get(datum) ?? null
   }
   async showAtTill(key: string, bill: Bill | null) {
     if (bill) this.tills.set(tillId(key), bill)
     else this.tills.delete(tillId(key))
+  }
+
+  /** Chains and registers of this page. */
+  desk(key: string): Desk {
+    const open = () => {
+      const a = this.shops.open(key)
+      if (!a) throw new Error('This key opens nothing')
+      return a
+    }
+    return {
+      chain: async () => {
+        const a = this.shops.open(key)
+        return a && (a.register ? { ...a.chain, stores: [{ ...a.store!, registers: [a.register] }] } : a.chain)
+      },
+      save: async (chain: Omit<Chain, 'id'>) => this.shops.save(key, chain),
+      charge: async (n) => this.shops.create(open(), n),
+      cancel: async (id) => void this.shops.cancel(open(), id),
+      charges: async (from, to) => this.shops.list(open(), from, to).slice(-500).reverse(),
+      sales: async (from, to) => this.shops.summary(open(), from, to),
+      csv: async (from, to) => new Blob(['\uFEFF', ...[...this.shops.csv(open(), from, to)].map((l) => `${l}\r\n`)], { type: 'text/csv' }),
+      drawers: async () => {
+        const { chain, register } = open()
+        return chain.stores.flatMap((s) => s.registers).filter((r) => !register || r.id === register.id).flatMap((r) => this.drawers.get(drawerDatum(chain.owner, r.id, this.token)) ?? [])
+      },
+      follow: (heard, online) => {
+        const { chain, register } = open()
+        const d = { chain: chain.id, register: register?.id, heard }
+        this.desks.add(d)
+        online(true)
+        return () => void this.desks.delete(d)
+      },
+    }
   }
 
   onChange(listener: () => void) {

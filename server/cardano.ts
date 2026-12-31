@@ -1,9 +1,12 @@
+import { parseAddress } from '../src/core/network'
 import { type CardanoRules, PRICE_SCALE } from '../src/core/trade'
 import type { Utxo, Value } from '../src/core/value'
 import { HydraError } from './hydra'
 
 const PAGE = 100
 const MAX_PAGES = 5
+/** Everyone's drawers and offers wait at the same address after a head closes. */
+const MAX_SCRIPT_PAGES = 200
 const FRESH_MS = 15_000
 const RULES_MS = 60 * 60_000
 const UNAVAILABLE = 'Cardano can’t be looked up right now'
@@ -74,7 +77,7 @@ export class CardanoLookup {
 
   private async load(address: string): Promise<Utxo[]> {
     const found: Utxo[] = []
-    for (let page = 1; page <= MAX_PAGES; page++) {
+    for (let page = 1; page <= (parseAddress(address).paymentKeyHash ? MAX_PAGES : MAX_SCRIPT_PAGES); page++) {
       const list: any[] | null = await this.get(`/addresses/${address}/utxos?count=${PAGE}&page=${page}`)
       if (!list) break // Never used on Cardano
       for (const u of list) {

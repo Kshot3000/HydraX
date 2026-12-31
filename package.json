@@ -18,8 +18,10 @@
     "test": "vitest run",
     "test:node": "vitest run --mode node",
     "typecheck": "tsc --noEmit",
+    "bench": "tsx test/node/bench.ts",
     "demo": "tsx test/node/demo.ts",
-    "demo:film": "tsx test/node/film.ts"
+    "demo:film": "tsx test/node/film.ts",
+    "demo:stores": "tsx test/node/stores.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

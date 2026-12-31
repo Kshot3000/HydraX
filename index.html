@@ -19,6 +19,7 @@
       <a class="logo" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 36V7M20 36C20 24 7 26 7 13M20 36c0-12 13-10 13-23" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /></svg>HydraX</a>
       <nav aria-label="Sections">
         <a href="#uses">What you can do</a>
+        <a href="#retail">For retailers</a>
         <a href="#how">How it works</a>
         <a href="#safety">Safety</a>
         <a href="#progress">Progress</a>
@@ -56,7 +57,7 @@
           <div class="words">
             <h2>Pay at the counter</h2>
             <p>Scan the shop’s code, check the amount and pay. Their screen turns to “Paid” by itself.</p>
-            <p class="status">Coming next: touch your phone to a HydraX sticker instead of scanning</p>
+            <p class="status live">Phone tap works in practice mode, with an NFC sticker</p>
           </div>
           <div class="card till"><p>Corner Café</p><strong>4.50 <small>USDCx</small></strong><div id="code" role="img" aria-label="QR code"></div><small>An example. This code opens HydraX on GitHub.</small></div>
         </article>
@@ -74,6 +75,29 @@
             </ul>
           </div>
         </article>
+      </section>
+
+      <section class="retail" id="retail">
+        <div class="words">
+          <h2>Built for every register in the chain</h2>
+          <p>Turn any tablet into a register, or connect the ones you have. Head office sees each sale as it happens and collects from all stores at once.</p>
+          <p class="act"><a class="button" href="%VITE_RETAIL_URL%">Open a store with play money</a><a href="https://github.com/Kshot3000/HydraX/blob/main/docs/retail.md">Read the engineering guide</a></p>
+        </div>
+        <figure>
+          <video controls playsinline preload="none" poster="%VITE_FILM_URL%.jpg" aria-label="A day at 40 registers on a real Hydra head"><source src="%VITE_FILM_URL%.mp4" type="video/mp4" /></video>
+          <figcaption>Filmed without cuts: 40 registers and 801 sales on a real Hydra node, with a private Cardano network and test tokens.</figcaption>
+        </figure>
+        <dl class="numbers">
+          <div><dt>Sales a second at most, with three operators signing each one</dt><dd>138</dd></div>
+          <div><dt>Until half of them are paid, at 49 sales a second</dt><dd>0.37 s</dd></div>
+          <div><dt>Ada a customer has to add</dt><dd>0</dd></div>
+        </dl>
+        <p class="measured">Measured on one 4-core machine running all the nodes, the server and the customers. Repeat it with <code>npm run bench</code>. The contract isn’t audited yet.</p>
+        <ol>
+          <li><h3>Only head office can take the money</h3><p>Every register’s cash drawer is a smart contract. Customers can pay in. The cashier, the tablet and our server can’t take anything out.</p></li>
+          <li><h3>A stolen register loses its change, not its sales</h3><p>Refunds come from a small float on each register, and go back to whoever paid.</p></li>
+          <li><h3>Only fast enough on Hydra</h3><p>Every sale needs the drawer the last one left behind. On Cardano that’s one sale a block. In a Hydra head the next one follows in milliseconds.</p></li>
+        </ol>
       </section>
 
       <section class="how" id="how">
@@ -106,23 +130,22 @@
           <div>
             <h3>Works today</h3>
             <ul>
-              <li>Pay one person or up to 20 at once, with a note</li>
+              <li>Pay one person, 20 at once, or a list from a file</li>
               <li>Send to any Cardano wallet</li>
-              <li>Get paid by QR code or link</li>
-              <li>Split a bill with one link</li>
-              <li>Add USDCx, and withdraw all or part of it</li>
+              <li>A wallet on your phone that opens with your face or fingerprint</li>
+              <li>Split a bill with one link, repeat a payment, save receipts</li>
+              <li>Phone tap at the till, and checkout for online shops</li>
+              <li>Registers and head office for a chain of stores</li>
               <li>Practice mode with play money</li>
             </ul>
-            <p>Payments, deposits, withdrawals and sending to other wallets have passed on a real Hydra node with a private Cardano network and test tokens. Bill splitting has passed in the simulated head.</p>
+            <p>These have passed on a real Hydra node with a private Cardano network, test tokens and simulated passkeys and stickers. Bill splitting has passed in the simulated head.</p>
           </div>
           <div>
-            <h3>Being built</h3>
+            <h3>Still to come</h3>
             <ul>
-              <li>A HydraX wallet on your phone, opened with your face or fingerprint</li>
-              <li>Phone tap at the till, with a sticker</li>
-              <li>Checkout for online shops</li>
-              <li>Payouts from a file, for payroll and refunds</li>
-              <li>Saved contacts, receipts and exports</li>
+              <li>The phone wallet and stickers proven on many real phones</li>
+              <li>One head office over several Hydra heads</li>
+              <li>Several people who approve a chain’s money together</li>
             </ul>
           </div>
           <div>
@@ -141,7 +164,7 @@
         <h2>Good to know</h2>
         <div>
           <details open><summary>What is USDCx?</summary><p>A dollar stablecoin that lives on Cardano as a native token. It is <a href="https://www.circle.com/blog/usdcx-on-cardano-now-available-via-circle-xreserve">backed by USDC held in Circle’s xReserve</a>. You can bring USDC over from other chains through the <a href="https://usdcx.iog.io/">USDCx bridge</a>. HydraX is an independent project and isn’t affiliated with Circle or Input Output.</p></details>
-          <details><summary>Is paying really free?</summary><p>There is no payment fee inside the head. Cardano does require about 1.2 ada to sit alongside any token, so that much ada travels with each payment. If the person you pay uses a HydraX phone wallet and has enough ada, their app sends it back to you. Otherwise they keep it.</p></details>
+          <details><summary>Is paying really free?</summary><p>There is no payment fee inside the head. Cardano does require about 1.2 ada to sit alongside any token, so that much ada travels with each payment. If the person you pay uses a HydraX phone wallet and has enough ada, their app sends it back to you. Otherwise they keep it. Sales at a chain’s registers need no ada from you.</p></details>
           <details><summary>What do I need to pay someone?</summary><p>A Cardano wallet with USDCx and a little ada, and the other person’s address, QR code or payment link. To try it first, practice mode needs nothing at all.</p></details>
           <details><summary>What if an operator goes offline?</summary><p>Payments stop until they are back. If they don’t come back, the head is closed and everyone’s balance returns to Cardano.</p></details>
           <details><summary>Who can see my payments?</summary><p>The operators see every payment in their head, including the note. So does the person you pay. Deposits and withdrawals are public on Cardano.</p></details>
@@ -174,6 +197,7 @@ npm start</pre>
       <nav aria-label="More">
         <a href="%VITE_APP_URL%">Open the app</a>
         <a href="%VITE_PRACTICE_URL%">Practice mode</a>
+        <a href="%VITE_RETAIL_URL%">HydraX Retail</a>
         <a href="https://github.com/Kshot3000/HydraX/blob/main/ROADMAP.md">Roadmap</a>
         <a href="https://github.com/Kshot3000/HydraX/blob/main/LICENSE">License</a>
         <a href="https://hydra.family/head-protocol/">About Hydra</a>

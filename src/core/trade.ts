@@ -1,12 +1,13 @@
 import blueprint from '../../contracts/plutus.json'
 import { fromHex, toHex } from './bytes'
-import { type Cbor, Tag, decode, encode } from './cbor'
+import { type Cbor, type Tag, decode, encode } from './cbor'
 import { USDCX, type Network, addressFromBytes, addressFromHex, networkId, parseAddress } from './network'
 import { type Rules, select } from './payments'
+import { constr, fieldsOf, hexOf } from './plutus'
 import { type Budget, type DecodedTx, type UnsignedTx, buildTx, minLovelace } from './tx'
 import { type TxOut, type Utxo, type Value, addValues, amountOf, isZero, subtract } from './value'
 
-const { compiledCode, hash } = blueprint.validators[0]!
+const { compiledCode, hash } = blueprint.validators.find((v) => v.title === 'offer.offer.spend')!
 
 /** Where offers wait inside the head. Nobody holds a key to it: contracts/validators/offer.ak decides. */
 export const offerAddress = (n: Network) => addressFromHex(`7${networkId(n)}${hash}`)
@@ -28,17 +29,6 @@ export interface Offer {
   /** What the person who accepts ends up with: one of these is positive, the other negative. */
   usdcx: bigint
   ada: bigint
-}
-
-// How Plutus data writes the constructors of a type, in their order.
-const constr = (n: number, ...fields: Cbor[]) => new Tag(121 + n, fields)
-const fieldsOf = (v: Cbor | undefined, n: number, count: number): Cbor[] => {
-  if (!(v instanceof Tag) || v.tag !== 121 + n || !Array.isArray(v.value) || v.value.length !== count) throw new Error('Not an offer')
-  return v.value
-}
-const hexOf = (v: Cbor | undefined) => {
-  if (!(v instanceof Uint8Array)) throw new Error('Not an offer')
-  return toHex(v)
 }
 
 function addressToData(address: string): Cbor {
@@ -124,8 +114,12 @@ export interface Contract {
   script: string
   /** The head's price list for running contracts. It must be named in the transaction. */
   costs: bigint[]
+  /** Whose signature the contract asks for, if it asks for one. */
+  owner?: string
+  /** Steps it may take, if not the usual. */
+  budget?: Budget
   /** Only for transactions on Cardano itself, which charges for them. */
-  onCardano?: { owner: string; fee: bigint; atStake: bigint; budget: Budget }
+  onCardano?: { fee: bigint; atStake: bigint }
 }
 const unlock = (o: Offer, action: Cbor, costs: bigint[]): Contract => ({ input: o.utxo, redeemer: toHex(encode(action)), script: compiledCode, costs })
 
@@ -141,7 +135,7 @@ export function buildAccept(o: Offer, utxos: Utxo[], address: string, rules: Rul
 export function buildTakeBack(o: Offer, utxos: Utxo[], address: string, rules: Rules, costs: bigint[]): UnsignedTx {
   const { inputs, outputs } = select(utxos, [], address, rules, o.utxo.value)
   if (!inputs.length) throw new Error('You need a little ada in HydraX to take an offer back')
-  return buildTx(inputs, outputs, undefined, unlock(o, constr(0), costs))
+  return buildTx(inputs, outputs, undefined, { ...unlock(o, constr(0), costs), owner: o.owner })
 }
 
 /** What Cardano itself charges, as opposed to a head. Prices of steps are per ten million, to keep them whole. */
@@ -164,15 +158,20 @@ const SIGNATURE_BYTES = 110n
 const MAX_FEE = 1_500_000n
 
 /** Takes back an offer that went to Cardano when its head closed. `utxos` is what the owner holds on Cardano. */
-export function buildTakeBackOnCardano(o: Offer, utxos: Utxo[], address: string, c: CardanoRules): UnsignedTx {
+export const buildTakeBackOnCardano = (o: Offer, utxos: Utxo[], address: string, c: CardanoRules): UnsignedTx =>
+  takeOnCardano([{ ...unlock(o, constr(0), c.contractCosts), owner: o.owner, budget: TAKE_BACK_BUDGET }], utxos, address, c)
+
+/** Takes all that contracts hold for their owner on Cardano itself, and pays the fee from one of the owner's own outputs. */
+export function takeOnCardano(contracts: Contract[], utxos: Utxo[], address: string, c: CardanoRules): UnsignedTx {
   const roundUp = (n: bigint, by: bigint) => (n + by - 1n) / by
-  const [memory, steps] = TAKE_BACK_BUDGET
+  const [memory, steps] = contracts.reduce(([m, s], x) => [m + x.budget![0], s + x.budget![1]], [0n, 0n])
+  const locked = addValues(...contracts.map((x) => x.input.value))
   const build = (own: Utxo, fee: bigint) => {
     const atStake = roundUp(fee * c.collateralPercent, 100n)
-    const back = { address, value: subtract(addValues(own.value, o.utxo.value), { lovelace: fee }) }
+    const back = { address, value: subtract(addValues(own.value, locked), { lovelace: fee }) }
     const left = { address: own.address, value: subtract(own.value, { lovelace: atStake }) }
     if ([back, left].some((out) => amountOf(out.value, 'lovelace') < minLovelace(out, c.coinsPerByte))) return null
-    return buildTx([own], [back], undefined, { ...unlock(o, constr(0), c.contractCosts), onCardano: { owner: o.owner, fee, atStake, budget: TAKE_BACK_BUDGET } })
+    return buildTx([own], [back], undefined, contracts.map((x) => ({ ...x, onCardano: { fee, atStake } })))
   }
   const byAda = utxos.filter((u) => !u.special).sort((a, b) => Number(amountOf(b.value, 'lovelace') - amountOf(a.value, 'lovelace')))
   for (const own of byAda) {
@@ -188,11 +187,13 @@ export function buildTakeBackOnCardano(o: Offer, utxos: Utxo[], address: string,
   throw new Error('This needs about 2 ada at your own address on Cardano, for the fee and as a pledge')
 }
 
+export const isOffer = (address: string) => toHex(parseAddress(address).bytes.slice(1)) === hash
+
 /** The contract's rule for practice mode, where no Hydra node runs the real one. */
 export function checkOffer(tx: DecodedTx, ref: string, spent: TxOut, isScript: (ref: string) => boolean) {
   const at = parseAddress(spent.address)
   const run = tx.runs.find((r) => r.input === ref)
-  if (toHex(at.bytes.slice(1)) !== hash || !spent.datum || !run) throw new Error('Funds held by a script cannot be spent here')
+  if (!spent.datum || !run) throw new Error('Funds held by a script cannot be spent here')
   const t = readTerms(spent.datum, at.networkId)
   const action = run.redeemer as Tag
   if (action.tag === 121) {

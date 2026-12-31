@@ -76,6 +76,9 @@ export class History {
   /** Payments by the reference that ends their note. */
   private byRef = new Map<string, Entry[]>()
 
+  /** Told about each new entry. */
+  heard: (e: Entry) => void = () => {}
+
   /** `keep` hears about everything that changes, to store it. */
   constructor(
     private limit = 20_000,
@@ -117,6 +120,7 @@ export class History {
       if (oldRef && left) left.length ? this.byRef.set(oldRef, left) : this.byRef.delete(oldRef)
     }
     this.keep(e)
+    this.heard(e)
   }
 
   /** Marks a withdrawal as arrived on Cardano. */

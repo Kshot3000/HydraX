@@ -41,13 +41,17 @@ export const liveHead: Head = {
     return { ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, BigInt(v)])), contractCosts: contractCosts.map(BigInt) } as CardanoRules
   },
   reclaimOffer: (cborHex) => call('/offer/reclaim', { cborHex }),
-  async tillBill(id) {
-    const { bill } = await call(`/till?id=${id}`)
+  async tillBill(id, ref) {
+    const { bill } = await call(`/till?id=${id}${ref ? `&ref=${ref}` : ''}`)
     return bill && readBill(bill)
   },
+  async drawer(id, owner) {
+    const { drawer } = await call(`/drawer?id=${id}&owner=${owner}`)
+    return drawer && readOut(drawer as Utxo)
+  },
   showAtTill: (key, bill) => call('/till', { key, bill }),
-  onChange(listener) {
-    const events = new EventSource('/api/events')
+  onChange(listener, addresses) {
+    const events = new EventSource(`/api/events${addresses ? query(addresses) : ''}`)
     events.onmessage = listener
     events.onopen = listener // catches up after a lost connection
     return () => events.close()

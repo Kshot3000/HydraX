@@ -64,12 +64,14 @@ export interface UnsignedTx {
 
 const refToCbor = (ref: string): Cbor => [fromHex(ref.split('#')[0]!), BigInt(ref.split('#')[1]!)]
 
-/** `contract` unlocks one more input, which `outputs` must count in. */
-export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contract?: Contract): UnsignedTx {
-  const inputs = contract ? [...own, contract.input] : own
+/** Each contract unlocks one more input, which `outputs` must count in. All of them must run the same script. */
+export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contracts: Contract | Contract[] = []): UnsignedTx {
+  const locked = [contracts].flat()
+  const [contract] = locked
+  const inputs = [...own, ...locked.map((c) => c.input)]
   const refs = inputs.map((u) => u.ref.split('#') as [string, string]).sort((a, b) => (a[0] === b[0] ? +a[1] - +b[1] : a[0] < b[0] ? -1 : 1))
   // Naming the signers makes wallets sign even though they don't track inputs held in a head.
-  const signers = [...new Set([...own.map((u) => u.address), ...(contract?.onCardano ? [contract.onCardano.owner] : [])].map((a) => parseAddress(a).paymentKeyHash))].sort()
+  const signers = [...new Set([...own.map((u) => u.address), ...locked.flatMap((c) => c.owner ?? [])].map((a) => parseAddress(a).paymentKeyHash))].sort()
   if (signers.includes(null)) throw new Error('Funds held by a script cannot be spent here')
 
   const body = new Map<Cbor, Cbor>([
@@ -87,8 +89,9 @@ export function buildTx(own: Utxo[], outputs: TxOut[], note?: string, contract?:
 
   const witnesses = new Map<Cbor, Cbor>()
   if (contract) {
-    const at = refs.findIndex(([id, ix]) => `${id}#${ix}` === contract.input.ref)
-    const redeemers = new Map([[[SPEND, BigInt(at)], [decode(fromHex(contract.redeemer)), contract.onCardano?.budget ?? BUDGET]]] as [Cbor, Cbor][])
+    const place = new Map(refs.map(([id, ix], i) => [`${id}#${ix}`, BigInt(i)]))
+    const runs = locked.map((c) => [place.get(c.input.ref)!, c] as const).sort(([a], [b]) => Number(a - b))
+    const redeemers = new Map(runs.map(([at, c]) => [[SPEND, at], [decode(fromHex(c.redeemer)), c.budget ?? BUDGET]] as [Cbor, Cbor]))
     witnesses.set(WITNESS.redeemers, redeemers).set(WITNESS.plutusV3, [fromHex(contract.script)])
     body.set(BODY.scriptHash, fromHex(hash256(concat(encode(redeemers), encode(new Map([[PLUTUS_V3, contract.costs]]))))))
     // Cardano wants a pledge in case a contract fails. In a head it's nothing, so all of it is named as change.
