@@ -103,7 +103,7 @@ export class HydraNode {
     let delay = 500
     let retry: NodeJS.Timeout
     const connect = () => {
-      socket = new WebSocket(`${this.url.replace(/^http/, 'ws')}/?history=yes`, { maxPayload: 256 * 1024 * 1024 })
+      socket = new WebSocket(`${this.url.replace(/^http/, 'ws')}/?history=yes&snapshot-utxo=no`, { maxPayload: 256 * 1024 * 1024 })
       socket.on('open', () => {
         delay = 500
         on.connected()

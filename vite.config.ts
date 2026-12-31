@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import { type Plugin, defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 
-// The website is index.html and the app is app.html.
+// The website is index.html, the app is app.html, and what stores use is retail.html.
 // Set VITE_SITE_URL to the public address to add the tags that chat apps and social sites use for link previews.
 // `--mode practice` builds the app as one self-contained page with a simulated head and play money.
 // `--mode site` builds the website as one self-contained page. Set VITE_APP_URL and VITE_PRACTICE_URL to say where its buttons lead.
@@ -13,13 +13,14 @@ export default defineConfig(({ mode }) => {
   const single = practice || mode === 'site'
   process.env.VITE_APP_URL ??= 'app.html'
   process.env.VITE_PRACTICE_URL ??= 'app.html?practice'
+  process.env.VITE_RETAIL_URL ??= mode === 'site' ? 'https://hydrax.kshot.tech/retail.html?practice' : 'retail.html?practice'
   return {
     base: './',
     plugins: [react(), linkPreview(), single ? viteSingleFile() : installable()],
     define: { __PRACTICE__: JSON.stringify(practice) },
     build: {
       outDir: single ? `dist-${mode}` : 'dist',
-      rollupOptions: { input: practice ? 'app.html' : single ? 'index.html' : ['index.html', 'app.html'] },
+      rollupOptions: { input: practice ? 'app.html' : single ? 'index.html' : ['index.html', 'app.html', 'retail.html'] },
     },
     server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   }
@@ -63,6 +64,7 @@ function linkPreview(): Plugin {
   const text: Record<string, string> = {
     '/index.html': 'Send dollars as easily as a text, with USDCx on Cardano.',
     '/app.html': 'Pay, split bills and get paid in USDCx on Cardano, with no payment fee.',
+    '/retail.html': 'Registers, head office and an API for a chain of stores that takes USDCx on Cardano.',
   }
   const card = (path: string) => ({
     'og:type': 'website',

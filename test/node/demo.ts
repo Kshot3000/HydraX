@@ -10,7 +10,7 @@ import { cardanoService, soon, startDevnet, stopDevnet } from './devnet'
 
 const PORT = 8787
 
-export async function startDemo(seen: (address: string, give: Awaited<ReturnType<typeof startDevnet>>['give']) => void) {
+export async function startDemo(seen: (address: string, give: Awaited<ReturnType<typeof startDevnet>>['give']) => void, salesPerMinute?: number) {
   const net = await startDevnet()
 
   // The app only accepts the real USDCx, so this copy of it is built for the stand-in.
@@ -19,7 +19,7 @@ export async function startDemo(seen: (address: string, give: Awaited<ReturnType
   await build({ logLevel: 'error', plugins: [standIn], build: { outDir: staticDir } })
 
   const cardano = await cardanoService((address) => seen(address, net.give))
-  const app = createApp({ hydraUrl: net.hydraUrl, network: 'preprod', minDeposit: 1n, token: net.token, staticDir, cardano })
+  const app = createApp({ hydraUrl: net.hydraUrl, network: 'preprod', minDeposit: 1n, token: net.token, staticDir, cardano, ...(salesPerMinute && { salesPerMinute }) })
   await new Promise<void>((done, fail) => app.server.once('error', fail).listen(PORT, '127.0.0.1', done))
   await openHead(net.hydraUrl, net.opened, 10_000)
   const url = `http://localhost:${PORT}`

@@ -54,10 +54,13 @@ export interface Head {
   cardanoRules(): Promise<CardanoRules>
   /** Sends the transaction that takes an offer back on Cardano. */
   reclaimOffer(txHex: string): Promise<void>
-  /** The bill a till is showing now. */
-  tillBill(id: string): Promise<Bill | null>
+  /** The bill a till is showing now. With a `ref`, that bill of a register, or null if it can't be paid any more. */
+  tillBill(id: string, ref?: string): Promise<Bill | null>
+  /** The cash drawer of a chain's register, or null if it has none. */
+  drawer(id: string, owner: string): Promise<Utxo | null>
   showAtTill(key: string, bill: Bill | null): Promise<void>
-  onChange(listener: () => void): () => void
+  /** Hears about changes to these addresses, or to anything. */
+  onChange(listener: () => void, addresses?: string[]): () => void
 }
 
 // JSON with whole numbers kept exact: bigints travel as strings between the app and its server.

@@ -26,6 +26,7 @@ import { Copy, Field, Top, shorten } from './ui'
 import { WebsiteButton } from './Website'
 import { Trade } from './Trade'
 import { offerAddress } from '../core/trade'
+import { useAutoLock } from './useAutoLock'
 import { useAdaBack } from './useAdaBack'
 import { useRepeats } from './useRepeats'
 import { useHead } from './useHead'
@@ -33,7 +34,6 @@ import { type Wallet, connectWallet, installedWallets, practiceOffers, practiceP
 
 // Waits for a pause in typing the note.
 const TILL_DELAY = 250
-const LOCK_AFTER = 5 * 60_000
 
 export function App() {
   const [practice, setPractice] = useState(__PRACTICE__ || new URLSearchParams(location.search).has('practice'))
@@ -62,17 +62,7 @@ function Practice({ leave }: { leave: (() => void) | null }) {
 
 function Live({ practise }: { practise: () => void }) {
   const [wallet, setWallet] = useState<Wallet | null>(null)
-  // A phone wallet left in the background locks itself.
-  useEffect(() => {
-    if (!wallet?.phrase) return
-    let left = Date.now()
-    const check = () => {
-      if (document.hidden) left = Date.now()
-      else if (Date.now() - left > LOCK_AFTER) setWallet(null)
-    }
-    document.addEventListener('visibilitychange', check)
-    return () => document.removeEventListener('visibilitychange', check)
-  }, [wallet])
+  useAutoLock(wallet, () => setWallet(null))
   return <Shell head={liveHead} wallet={wallet} people={[]} choose={setWallet} leave={wallet && (() => setWallet(null))} practise={practise} />
 }
 
@@ -251,7 +241,7 @@ function Shell({ head, wallet, people, friends = [], choose, leave, practise, ad
   }
   // The address comes from the sticker, whatever the server says.
   const payTill = (b: Omit<Bill, 'people'> & { people?: number }) => {
-    setToPay({ people: 1, ...b, to: till!.to })
+    setToPay({ people: 1, ...b, to: till!.to, till: till!.id })
     show('send')
   }
   const base = `${location.origin}${location.pathname}${practice && !__PRACTICE__ ? '?practice' : ''}`

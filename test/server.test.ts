@@ -13,7 +13,7 @@ import { person, rules, token, utxo } from './helpers'
 
 const alice = person(1)
 const bob = person(2)
-let ledger: Utxo[]
+let ledger: Utxo[] = []
 let calls: { route: string; body: any }[]
 let answer: Record<string, { status: number; body: unknown }>
 let node: Server

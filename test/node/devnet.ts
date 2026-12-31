@@ -91,7 +91,8 @@ function submit(name: string, args: string[], signers: string[]) {
   cli('conway', 'transaction', 'submit', ...MAGIC, '--tx-file', `/d/${name}.signed`)
 }
 
-export async function startDevnet() {
+/** With more than one operator, each runs a node of their own, and the head only takes what all of them signed. */
+export async function startDevnet(operators: 1 | 2 | 3 = 1) {
   const files = devnetFiles()
   cpSync(join(files, 'devnet'), dir, { recursive: true })
   cpSync(join(files, 'credentials'), join(dir, 'credentials'), { recursive: true })
@@ -128,22 +129,29 @@ export async function startDevnet() {
       if (onCardano(faucet).some((u) => u.ref === ref)) throw new Error('The gift is not on Cardano yet')
     })
   }
-  await give(faucet, 1n, 5_000_000n, '--tx-out', `${addressOf('alice')}+1000000000`)
+  const crew = ['alice', 'bob', 'carol'].slice(0, operators)
+  await give(faucet, 1n, 5_000_000n, ...crew.flatMap((who) => ['--tx-out', `${addressOf(who)}+1000000000`]))
 
   const scripts = docker('run', '--rm', '-v', `${dir}:/d`, HYDRA_IMAGE, 'publish-scripts', ...MAGIC, '--node-socket', socket, '--cardano-signing-key', '/d/credentials/faucet.sk')
-  docker('run', '--rm', '-v', `${dir}:/d`, HYDRA_IMAGE, 'gen-hydra-key', '--output-file', '/d/hydra')
-  docker('run', '-d', '--name', NODE, '-p', `127.0.0.1:${PORT}:4001`, '-v', `${dir}:/d`, HYDRA_IMAGE,
-    '--node-id', '1', '--api-host', '0.0.0.0', '--api-port', '4001', '--listen', '127.0.0.1:5001', '--hydra-scripts-tx-id', scripts, '--hydra-signing-key', '/d/hydra.sk',
-    '--cardano-signing-key', '/d/credentials/alice.sk', '--ledger-protocol-parameters', '/d/pp.json', ...MAGIC, '--node-socket', socket, '--persistence-dir', '/d/state',
-    '--contestation-period', '3s', '--deposit-period', '10s', '--deposit-activation', '5s')
+  for (const who of crew) docker('run', '--rm', '-v', `${dir}:/d`, HYDRA_IMAGE, 'gen-hydra-key', '--output-file', `/d/hydra-${who}`)
+  docker('network', 'create', NODE)
+  crew.forEach((who, i) => {
+    const others = crew.filter((o) => o !== who)
+    docker('run', '-d', '--name', `${NODE}-${who}`, '--network', NODE, ...(i ? [] : ['-p', `127.0.0.1:${PORT}:4001`]), '-v', `${dir}:/d`, HYDRA_IMAGE,
+      '--node-id', who, '--api-host', '0.0.0.0', '--api-port', '4001', '--listen', '0.0.0.0:5001', '--advertise', `${NODE}-${who}:5001`, '--hydra-scripts-tx-id', scripts, '--hydra-signing-key', `/d/hydra-${who}.sk`,
+      '--cardano-signing-key', `/d/credentials/${who}.sk`, '--ledger-protocol-parameters', '/d/pp.json', ...MAGIC, '--node-socket', socket, '--persistence-dir', `/d/state-${who}`,
+      ...others.flatMap((o) => ['--peer', `${NODE}-${o}:5001`, '--hydra-verification-key', `/d/hydra-${o}.vk`, '--cardano-verification-key', `/d/credentials/${o}.vk`]),
+      // A busy node must not look like one that lost touch with Cardano, which it does after half the contestation period.
+      '--contestation-period', operators > 1 ? '60s' : '3s', '--deposit-period', '10s', '--deposit-activation', '5s')
+  })
 
   return { hydraUrl: `http://127.0.0.1:${PORT}`, opened: join(dir, 'opened'), token, give }
 }
 
 export function stopDevnet() {
-  for (const name of [NODE, CARDANO]) {
+  for (const args of [...['alice', 'bob', 'carol'].map((who) => ['rm', '-f', `${NODE}-${who}`]), ['rm', '-f', CARDANO], ['network', 'rm', NODE]]) {
     try {
-      docker('rm', '-f', name)
+      docker(...args)
     } catch {}
   }
 }

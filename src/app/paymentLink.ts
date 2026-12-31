@@ -20,6 +20,8 @@ export interface PaymentRequest {
   repeat?: RepeatPlan
   /** Who pays what, when the shares differ. */
   shares?: Share[]
+  /** The register this is for. If it has a cash drawer, the money goes in there. */
+  till?: string
 }
 
 export interface Share {
@@ -79,7 +81,7 @@ export const splitUp = (shares: Share[]) => ({ shares, amount: shares.reduce((n,
 
 export function requestLink(r: PaymentRequest, base: string): string {
   const plain = (n: bigint) => formatAmount(n, 0).replace(/,/g, '')
-  const q = new URLSearchParams({ to: r.to, ...(!r.shares && { amount: plain(r.amount) }), note: r.note, ref: r.ref, ...(!r.shares && r.people > 1 && { people: String(r.people) }), ...(r.repeat && { every: r.repeat.every, times: String(r.repeat.times) }) })
+  const q = new URLSearchParams({ to: r.to, ...(!r.shares && { amount: plain(r.amount) }), note: r.note, ref: r.ref, ...(!r.shares && r.people > 1 && { people: String(r.people) }), ...(r.repeat && { every: r.repeat.every, times: String(r.repeat.times) }), ...(r.till && { till: r.till }) })
   for (const s of r.shares ?? []) {
     q.append('who', s.name)
     q.append('owes', plain(s.amount))
@@ -103,7 +105,9 @@ export function readRequest(hash: string, network: Network): PaymentRequest | nu
   const request = { ...base, amount: parseAmount(q.get('amount') ?? ''), people: Math.min(Math.max(Math.trunc(Number(q.get('people'))) || 1, 1), MAX_SPLIT) }
   if (request.amount <= 0n) throw new Error('This payment link has no amount')
   const every = q.get('every')
-  if (every === null) return request
+  const till = q.get('till')
+  if (till !== null && !/^[0-9a-f]{24}$/.test(till)) throw new Error('This payment link is incomplete')
+  if (every === null) return { ...request, ...(till && { till }) }
   // Taking it for a single payment would hide what is being asked.
   const times = Number(q.get('times'))
   if (!['week', 'month'].includes(every) || !Number.isInteger(times) || times < 2 || times > MAX_TIMES) throw new Error('This payment link is incomplete')

@@ -46,7 +46,7 @@ export function useHead(head: Head, wallet: Wallet | null) {
   useEffect(() => {
     setAccount(null)
     void refresh()
-    const stop = head.onChange(() => void refresh())
+    const stop = head.onChange(() => void refresh(), wallet?.addresses)
     const timer = setInterval(() => void refresh(), SAFETY_REFRESH)
     return () => {
       latest.current++

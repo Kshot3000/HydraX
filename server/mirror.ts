@@ -18,6 +18,8 @@ export class HeadMirror {
   private withdrawals = new Map<string, string>()
   /** The latest payments as they were signed, so that receivers can check who paid them. */
   readonly transactions = new Map<string, string>()
+  /** Told about each payment before it is added to the history. */
+  onPayment: (txHex: string) => void = () => {}
   /** Withdrawals refused because the head was settling something else. */
   readonly busyFor = new Set<string>()
   private waiting = new Map<string, Set<() => void>>()
@@ -115,6 +117,7 @@ export class HeadMirror {
         break
       case 'SnapshotConfirmed':
         for (const tx of e.snapshot.confirmed) {
+          this.onPayment(tx.cborHex)
           const { txId } = this.history.addTx(tx.cborHex, time)
           this.transactions.set(txId, tx.cborHex)
           if (this.transactions.size > KEPT_TRANSACTIONS) this.transactions.delete(this.transactions.keys().next().value!)

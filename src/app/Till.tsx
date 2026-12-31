@@ -48,7 +48,7 @@ export function AtTill({ head, till, open, type, back }: { head: Head; till: Til
 }
 
 /** Sets up a till: one sticker or printed code that always leads to the current bill. */
-export function TillSetup({ till, address, base, change }: { till: Till | undefined; address: string; base: string; change: (t: Till | null) => void }) {
+export function TillSetup({ till, address, base, change }: { till: Till | undefined; address: string; base: string; /** Left out for a chain's register, which head office sets up. */ change?: (t: Till | null) => void }) {
   const [name, setName] = useState('')
   const [written, setWritten] = useState(false)
   const [message, say] = useState<Parameters<Say>[0]>(null)
@@ -56,7 +56,7 @@ export function TillSetup({ till, address, base, change }: { till: Till | undefi
   const link = till && tillLink(till, address, base)
   const code = useMemo(() => link && renderSVG(link, { border: 2 }), [link])
 
-  if (!till || !link)
+  if ((!till || !link) && change)
     return (
       <form
         className="phone"
@@ -73,6 +73,7 @@ export function TillSetup({ till, address, base, change }: { till: Till | undefi
       </form>
     )
 
+  if (!till) return null
   const canWrite = 'NDEFReader' in window
   const touch = (label: string, act: (nfc: NDEFReader, signal: AbortSignal) => Promise<void>, after: string) =>
     run(label, async () => {
@@ -95,7 +96,7 @@ export function TillSetup({ till, address, base, change }: { till: Till | undefi
   return (
     <div className="phone">
       <p>
-        Enter an amount and press Request for each sale. Whoever taps the sticker for <b>{till.name}</b>, or scans this code, sees that bill.
+        {change ? 'Enter an amount and press Request for each sale. ' : ''}Whoever taps the sticker for <b>{till.name}</b>, or scans this code, sees that bill.
       </p>
       <div className="qr" role="img" aria-label="QR code for your till" dangerouslySetInnerHTML={{ __html: code! }} />
       {canWrite && (
@@ -105,7 +106,7 @@ export function TillSetup({ till, address, base, change }: { till: Till | undefi
           disabled={!!busy}
           onClick={() =>
             void touch('Hold a sticker to your phone', async (nfc, signal) => {
-              await nfc.write({ records: [{ recordType: 'url', data: link }] }, { signal })
+              await nfc.write({ records: [{ recordType: 'url', data: link! }] }, { signal })
               setWritten(true)
             }, 'Your sticker is ready. Tap it with another phone to test it.')
           }
@@ -124,10 +125,12 @@ export function TillSetup({ till, address, base, change }: { till: Till | undefi
       <Message message={message} />
       <small>{canWrite ? 'Use NTAG215 or NTAG216 stickers.' : 'To make a sticker, open this page in Chrome on an Android phone, or copy the link into a tag writing app. Use NTAG215 or NTAG216 stickers, and lock them.'}</small>
       <p className="links">
-        <Copy text={link}>Copy the link</Copy>
-        <button type="button" className="quiet" onClick={() => change(null)}>
-          Remove this till
-        </button>
+        <Copy text={link!}>Copy the link</Copy>
+        {change && (
+          <button type="button" className="quiet" onClick={() => change(null)}>
+            Remove this till
+          </button>
+        )}
       </p>
     </div>
   )

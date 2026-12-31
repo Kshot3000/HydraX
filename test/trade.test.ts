@@ -27,8 +27,9 @@ const offer = async (p: typeof maya, give: 'usdcx' | 'ada', usdcx: bigint, ada: 
 const accept = async (p: typeof maya, o: Offer) => head.pay(p.sign(buildAccept(o, await mine(p), p.address, rules, []).hex))
 
 test('the app uses the contract that was built and tested', () => {
-  const { compiledCode, hash } = blueprint.validators[0]!
-  expect(hash224(concat(Uint8Array.of(3), fromHex(compiledCode)))).toBe(hash)
+  for (const { compiledCode, hash } of blueprint.validators) expect(hash224(concat(Uint8Array.of(3), fromHex(compiledCode)))).toBe(hash)
+  // Open offers wait at this address, so it must never change.
+  expect(blueprint.validators.find((v) => v.title === 'offer.offer.spend')!.hash).toBe('954e8e4e99aefa8f627838e58a2bc4089448802070621932b7ea6052')
 })
 
 test.each([
@@ -54,7 +55,9 @@ test.each([
 test('the owner can take an offer back, and nobody else', async () => {
   const o = await offer(maya, 'usdcx', 10_000_000n, 25_000_000n)
   const stolen = buildTakeBack(o, await mine(thief), thief.address, rules, [])
-  await expect(head.pay(thief.sign(stolen.hex))).rejects.toThrow('Only the owner')
+  await expect(head.pay(thief.sign(stolen.hex))).rejects.toThrow('Missing signature')
+  const lying = buildTakeBack({ ...o, owner: thief.address }, await mine(thief), thief.address, rules, [])
+  await expect(head.pay(thief.sign(lying.hex))).rejects.toThrow('Only the owner')
   await head.pay(maya.sign(buildTakeBack(o, await mine(maya), maya.address, rules, []).hex))
   expect(await holds(maya)).toEqual([100_000_000n, 50_000_000n])
 })
